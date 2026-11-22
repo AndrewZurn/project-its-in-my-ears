@@ -14,21 +14,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Hearing
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.PhoneInTalk
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -328,9 +329,11 @@ private fun PrimaryActionsSection(
             label = stringResource(id = R.string.ui_action_phone_speaker),
             subtitle = stringResource(id = R.string.ui_action_phone_speaker_sub),
             contentDescriptionText = phoneSpeakerCd,
-            icon = Icons.Rounded.VolumeUp,
+            icon = Icons.AutoMirrored.Rounded.VolumeUp,
             containerColor = tokens.phoneSpeakerFill,
             contentColor = tokens.onPhoneSpeakerFill,
+            iconContainerColor = tokens.phoneSpeakerIconContainer,
+            iconTintColor = tokens.onPhoneSpeakerIconContainer,
             onClick = onPhoneSpeakerClick,
         )
 
@@ -341,6 +344,8 @@ private fun PrimaryActionsSection(
             icon = Icons.Rounded.Hearing,
             containerColor = tokens.hearingAidsFill,
             contentColor = tokens.onHearingAidsFill,
+            iconContainerColor = tokens.hearingAidsIconContainer,
+            iconTintColor = tokens.onHearingAidsIconContainer,
             onClick = onHearingAidsClick,
         )
     }
@@ -354,33 +359,44 @@ private fun PrimaryRouteButton(
     icon: ImageVector,
     containerColor: Color,
     contentColor: Color,
+    iconContainerColor: Color,
+    iconTintColor: Color,
     onClick: () -> Unit,
 ) {
     Button(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
+            .heightIn(min = 80.dp)
             .semantics {
                 contentDescription = contentDescriptionText
                 role = Role.Button
             },
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(40.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor,
         ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(34.dp),
-            )
+            Surface(
+                modifier = Modifier.size(52.dp),
+                shape = CircleShape,
+                color = iconContainerColor,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTintColor,
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .size(28.dp),
+                )
+            }
             Spacer(modifier = Modifier.width(16.dp))
             Column(
                 modifier = Modifier.weight(1f),
@@ -604,7 +620,7 @@ private fun ShortcutPinButton(
                 contentDescription = contentDescriptionText
                 role = Role.Button
             },
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(28.dp),
         border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = MaterialTheme.colorScheme.surface,
@@ -617,7 +633,7 @@ private fun ShortcutPinButton(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Rounded.AddToHomeScreen,
+                imageVector = Icons.AutoMirrored.Rounded.AddToHomeScreen,
                 contentDescription = null,
                 modifier = Modifier.size(24.dp),
             )
@@ -654,7 +670,7 @@ private fun FooterActionsSection(
                     contentDescription = helpCd
                     role = Role.Button
                 },
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(28.dp),
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -667,7 +683,7 @@ private fun FooterActionsSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.HelpOutline,
+                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                     contentDescription = null,
                     modifier = Modifier.size(24.dp),
                 )
@@ -689,7 +705,7 @@ private fun FooterActionsSection(
                     contentDescription = diagnosticsCd
                     role = Role.Button
                 },
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(28.dp),
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = MaterialTheme.colorScheme.surface,

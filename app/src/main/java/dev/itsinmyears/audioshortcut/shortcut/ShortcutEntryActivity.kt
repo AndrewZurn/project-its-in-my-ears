@@ -332,17 +332,17 @@ private data class ShortcutPalette(
 )
 
 private val LightShortcutPalette = ShortcutPalette(
-    background = Color(0xFFF8FAFC),
+    background = Color(0xFFF8F9FA),
     cardBackground = Color(0xFFFFFFFF),
-    cardBorder = Color(0xFF1E293B),
-    onSurface = Color(0xFF0F172A),
-    secondaryText = Color(0xFF334155),
-    speakerAccent = Color(0xFF0D47A1),
-    hearingAidAccent = Color(0xFF004D40),
+    cardBorder = Color(0xFFC4C7C5),
+    onSurface = Color(0xFF1F1F1F),
+    secondaryText = Color(0xFF444746),
+    speakerAccent = Color(0xFF0B57D0),
+    hearingAidAccent = Color(0xFF146C2E),
     onAccent = Color(0xFFFFFFFF),
-    infoBackground = Color(0xFFEFF6FF),
-    infoBorder = Color(0xFF1D4ED8),
-    onInfo = Color(0xFF1E3A8A),
+    infoBackground = Color(0xFFD3E3FD),
+    infoBorder = Color(0xFF0B57D0),
+    onInfo = Color(0xFF041E49),
     errorBackground = Color(0xFFFEF2F2),
     errorBorder = Color(0xFF991B1B),
     onError = Color(0xFF7F1D1D),
@@ -350,29 +350,29 @@ private val LightShortcutPalette = ShortcutPalette(
     successBorder = Color(0xFF047857),
     onSuccess = Color(0xFF064E3B),
     outlinedButtonBackground = Color(0xFFFFFFFF),
-    outlinedButtonBorder = Color(0xFF0F172A),
+    outlinedButtonBorder = Color(0xFF747775),
 )
 
 private val DarkShortcutPalette = ShortcutPalette(
-    background = Color(0xFF0B1120),
-    cardBackground = Color(0xFF111827),
-    cardBorder = Color(0xFFCBD5E1),
-    onSurface = Color(0xFFF8FAFC),
-    secondaryText = Color(0xFFE2E8F0),
-    speakerAccent = Color(0xFF93C5FD),
-    hearingAidAccent = Color(0xFF5EEAD4),
-    onAccent = Color(0xFF0B1120),
-    infoBackground = Color(0xFF172554),
-    infoBorder = Color(0xFF93C5FD),
-    onInfo = Color(0xFFDBEAFE),
+    background = Color(0xFF131314),
+    cardBackground = Color(0xFF1E1F20),
+    cardBorder = Color(0xFF444746),
+    onSurface = Color(0xFFE3E3E3),
+    secondaryText = Color(0xFFC4C7C5),
+    speakerAccent = Color(0xFFA8C7FA),
+    hearingAidAccent = Color(0xFF77F8C8),
+    onAccent = Color(0xFF062E6F),
+    infoBackground = Color(0xFF0842A0),
+    infoBorder = Color(0xFFA8C7FA),
+    onInfo = Color(0xFFD3E3FD),
     errorBackground = Color(0xFF450A0A),
     errorBorder = Color(0xFFFCA5A5),
     onError = Color(0xFFFECACA),
     successBackground = Color(0xFF022C22),
     successBorder = Color(0xFF6EE7B7),
     onSuccess = Color(0xFFD1FAE5),
-    outlinedButtonBackground = Color(0xFF1E293B),
-    outlinedButtonBorder = Color(0xFFE2E8F0),
+    outlinedButtonBackground = Color(0xFF282A2C),
+    outlinedButtonBorder = Color(0xFF8E918F),
 )
 
 @Composable
@@ -512,7 +512,7 @@ private fun ShortcutEntryScreen(
                             contentDescription = tryAgainCd
                             role = Role.Button
                         },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(28.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = primaryColor,
                         contentColor = palette.onAccent,
@@ -542,7 +542,7 @@ private fun ShortcutEntryScreen(
                             contentDescription = openAppCd
                             role = Role.Button
                         },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(28.dp),
                     border = BorderStroke(2.dp, palette.outlinedButtonBorder),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = palette.outlinedButtonBackground,
@@ -573,7 +573,7 @@ private fun ShortcutEntryScreen(
                             contentDescription = doneCd
                             role = Role.Button
                         },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(28.dp),
                     border = BorderStroke(2.dp, palette.outlinedButtonBorder),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = palette.outlinedButtonBackground,
