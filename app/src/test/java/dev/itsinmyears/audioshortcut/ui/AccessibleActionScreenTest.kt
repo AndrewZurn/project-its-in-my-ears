@@ -1,0 +1,443 @@
+package dev.itsinmyears.audioshortcut.ui
+
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
+import dev.itsinmyears.audioshortcut.domain.AudioRouteTarget
+import dev.itsinmyears.audioshortcut.domain.DiagnosticReport
+import dev.itsinmyears.audioshortcut.domain.HearingAidConnectionState
+import dev.itsinmyears.audioshortcut.domain.OutputSwitcherTier
+import dev.itsinmyears.audioshortcut.domain.SwitchResult
+import dev.itsinmyears.audioshortcut.ui.theme.AccessibleTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class AccessibleActionScreenTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun primaryActionButtons_exist_meetMinimumTouchTarget_andExposeTalkBackSemantics() {
+        var speakerClicks = 0
+        var hearingAidClicks = 0
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(
+                        hearingAidState = HearingAidConnectionState.CONNECTED_ASHA,
+                        hearingAidName = "Phonak Lumity",
+                        isMediaLikelyActive = true,
+                    ),
+                    lastSwitchResult = null,
+                    lastActionTarget = null,
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    onPhoneSpeakerClick = { speakerClicks++ },
+                    onHearingAidsClick = { hearingAidClicks++ },
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        val roleIsButton = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+
+        val speakerNode = composeTestRule.onNodeWithText("Phone Speaker")
+        speakerNode
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .assert(hasClickAction())
+            .assert(roleIsButton)
+            .assert(hasContentDescription("Open audio controls", substring = true))
+        speakerNode.performClick()
+
+        val hearingAidsNode = composeTestRule.onNodeWithText("Hearing Aids")
+        hearingAidsNode
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .assert(hasClickAction())
+            .assert(roleIsButton)
+            .assert(hasContentDescription("Open audio controls", substring = true))
+        hearingAidsNode.performClick()
+
+        assertEquals(1, speakerClicks)
+        assertEquals(1, hearingAidClicks)
+    }
+
+    @Test
+    fun statusCard_displaysAshaLeAudioAndDisconnectedStates() {
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(
+                        hearingAidState = HearingAidConnectionState.CONNECTED_LE_AUDIO,
+                        hearingAidName = "Oticon Intent",
+                        isMediaLikelyActive = false,
+                    ),
+                    lastSwitchResult = null,
+                    lastActionTarget = null,
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    onPhoneSpeakerClick = {},
+                    onHearingAidsClick = {},
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Hearing aids connected (LE Audio)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Device: Oticon Intent").assertIsDisplayed()
+        composeTestRule.onNodeWithText("No active media detected").assertIsDisplayed()
+    }
+
+    @Test
+    fun needsUserAction_rendersOpenedAudioControlsAndInstruction_neverClaimsSwitched() {
+        val instruction = "Select \"This phone\" in audio controls."
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(
+                        hearingAidState = HearingAidConnectionState.CONNECTED_ASHA,
+                        isMediaLikelyActive = true,
+                    ),
+                    lastSwitchResult = SwitchResult.NeedsUserAction(
+                        instruction = instruction,
+                        openedControlLabel = "Opened audio controls",
+                        tierUsed = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+                    ),
+                    lastActionTarget = AudioRouteTarget.PHONE_SPEAKER,
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    onPhoneSpeakerClick = {},
+                    onHearingAidsClick = {},
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Opened audio controls")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(instruction)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Switched", substring = true, ignoreCase = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun switchResultSwitched_displaysVerifiedSwitchedConfirmation() {
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(
+                        hearingAidState = HearingAidConnectionState.CONNECTED_ASHA,
+                        isMediaLikelyActive = true,
+                    ),
+                    lastSwitchResult = SwitchResult.Switched,
+                    lastActionTarget = AudioRouteTarget.PHONE_SPEAKER,
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    onPhoneSpeakerClick = {},
+                    onHearingAidsClick = {},
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Switched audio output")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun unavailable_rendersActiveCallBannerAndReasonClearly() {
+        val callReason =
+            "You are on a phone call. This app only switches media audio — use the Speaker button on your call screen."
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(
+                        hearingAidState = HearingAidConnectionState.CONNECTED_ASHA,
+                        isPhoneCallActive = true,
+                    ),
+                    lastSwitchResult = SwitchResult.Unavailable(callReason),
+                    lastActionTarget = AudioRouteTarget.PHONE_SPEAKER,
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    onPhoneSpeakerClick = {},
+                    onHearingAidsClick = {},
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Phone call in progress — this app only controls media audio")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(callReason)
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun unavailable_rendersDisconnectedHearingAidMessageClearly() {
+        val disconnectedReason =
+            "No hearing aids are connected. Make sure they are turned on and paired in Bluetooth settings."
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(
+                        hearingAidState = HearingAidConnectionState.DISCONNECTED,
+                    ),
+                    lastSwitchResult = SwitchResult.Unavailable(disconnectedReason),
+                    lastActionTarget = AudioRouteTarget.HEARING_AIDS,
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    onPhoneSpeakerClick = {},
+                    onHearingAidsClick = {},
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("No hearing aids connected")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(disconnectedReason)
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun fontScale200Percent_rendersBothActionButtonsAndFooterWithoutClipping() {
+        composeTestRule.setContent {
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = currentDensity.density,
+                    fontScale = 2.0f,
+                ),
+            ) {
+                AccessibleTheme {
+                    AccessibleActionScreen(
+                        environmentState = AudioEnvironmentState(
+                            hearingAidState = HearingAidConnectionState.CONNECTED_ASHA,
+                            hearingAidName = "Starkey Livio",
+                            isMediaLikelyActive = true,
+                        ),
+                        lastSwitchResult = SwitchResult.NeedsUserAction(
+                            instruction = "Select \"This phone\" in audio controls.",
+                            openedControlLabel = "Opened audio controls",
+                        ),
+                        lastActionTarget = AudioRouteTarget.PHONE_SPEAKER,
+                        pinningSupported = false,
+                        pinStatusMessage = null,
+                        onPhoneSpeakerClick = {},
+                        onHearingAidsClick = {},
+                        onPinPhoneSpeaker = {},
+                        onPinHearingAids = {},
+                        onOpenHelp = {},
+                        onOpenDiagnostics = {},
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Phone Speaker")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+        composeTestRule.onNodeWithText("Hearing Aids")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+        composeTestRule.onNodeWithText("Help & Guide")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+        composeTestRule.onNodeWithText("Device Diagnostics")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun homeScreenShortcutCard_buttonsMeetHeightAndShowFallbackNoteWhenUnsupported() {
+        var pinSpeakerClicks = 0
+        var pinHearingAidClicks = 0
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(),
+                    lastSwitchResult = null,
+                    lastActionTarget = null,
+                    pinningSupported = false,
+                    pinStatusMessage = "Launcher does not support pinning.",
+                    onPhoneSpeakerClick = {},
+                    onHearingAidsClick = {},
+                    onPinPhoneSpeaker = { pinSpeakerClicks++ },
+                    onPinHearingAids = { pinHearingAidClicks++ },
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        val pinSpeakerBtn = composeTestRule.onNodeWithText("Add \"Phone Speaker\" Shortcut")
+        pinSpeakerBtn
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+
+        val pinHearingAidsBtn = composeTestRule.onNodeWithText("Add \"Hearing Aids\" Shortcut")
+        pinHearingAidsBtn
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+
+        composeTestRule.onNodeWithText("1x1 Phone Speaker or Hearing Aids widget", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Launcher does not support pinning.")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        assertEquals(1, pinSpeakerClicks)
+        assertEquals(1, pinHearingAidClicks)
+    }
+
+    @Test
+    fun helpScreen_displaysAllSectionsPlaceholdersAndAccessibleBackButton() {
+        var backClicks = 0
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                HelpScreen(onBack = { backClicks++ })
+            }
+        }
+
+        composeTestRule.onNodeWithText("Back")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        assertEquals(1, backClicks)
+
+        composeTestRule.onNodeWithText("How to move media to your phone speaker")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("How to switch back to your hearing aids")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("What happens during phone calls")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("How to put icons on your home screen")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            "Screenshot placeholder — capture actual Pixel Output Switcher screen",
+            substring = true,
+        )
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun diagnosticsSheet_displaysReportFieldsAndCopiesToClipboard() {
+        val sampleReport = DiagnosticReport(
+            deviceManufacturer = "Google",
+            deviceModel = "Pixel 8",
+            androidRelease = "15",
+            sdkInt = 35,
+            supportsSystemOutputSwitcher = true,
+            resolvableSettingsActions = listOf("android.settings.SOUND_SETTINGS"),
+            outputDevicesSummary = listOf("Built-in Speaker (Pixel 8)", "Hearing Aid (Phonak)"),
+            audioModeDescription = "MODE_NORMAL",
+            isMusicActive = true,
+            activePlaybackCount = 2,
+        )
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                DiagnosticsSheet(
+                    report = sampleReport,
+                    onBack = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Google Pixel 8").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("15 (SDK 35)").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("MODE_NORMAL").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("2").performScrollTo().assertIsDisplayed()
+
+        val copyButton = composeTestRule.onNodeWithText("Copy Diagnostics")
+        copyButton
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+
+        composeTestRule.onNodeWithText("Copied diagnostics")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        val clipText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue(clipText.contains("Google Pixel 8"))
+        assertTrue(clipText.contains("SDK 35"))
+        assertTrue(clipText.contains("Hearing Aid (Phonak)"))
+    }
+}

@@ -1,4 +1,101 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Audio Output</string>
+
+    <!-- Main screen -->
+    <string name="ui_main_subtitle">Move music and videos between your phone speaker and hearing aids.</string>
+    <string name="ui_status_section_title">Current Audio Status</string>
+    <string name="ui_status_hearing_aids_asha">Hearing aids connected (ASHA)</string>
+    <string name="ui_status_hearing_aids_le_audio">Hearing aids connected (LE Audio)</string>
+    <string name="ui_status_hearing_aids_connected">Hearing aids connected</string>
+    <string name="ui_status_hearing_aids_disconnected">No hearing aids connected</string>
+    <string name="ui_status_device_name">Device: %1$s</string>
+    <string name="ui_status_media_active">Media appears active</string>
+    <string name="ui_status_media_idle">No active media detected</string>
+    <string name="ui_status_speaker_missing">Built-in phone speaker was not detected</string>
+    <string name="ui_call_warning_title">Phone call in progress — this app only controls media audio</string>
+    <string name="ui_call_warning_body">Use the Speaker button on your phone call screen for calls. Your hearing aids remain connected.</string>
+
+    <!-- Primary actions -->
+    <string name="ui_actions_section_title">Choose Media Output</string>
+    <string name="ui_action_phone_speaker">Phone Speaker</string>
+    <string name="ui_action_phone_speaker_sub">Play music or video on this phone</string>
+    <string name="ui_action_phone_speaker_cd">Phone Speaker. Open audio controls to play media on your phone speaker.</string>
+    <string name="ui_action_hearing_aids">Hearing Aids</string>
+    <string name="ui_action_hearing_aids_sub">Play music or video in your hearing aids</string>
+    <string name="ui_action_hearing_aids_cd">Hearing Aids. Open audio controls to play media in your hearing aids.</string>
+    <string name="ui_action_hearing_aids_disconnected_cd">Hearing Aids. No hearing aids connected. Tap for guidance.</string>
+
+    <!-- Result banner -->
+    <string name="ui_result_switched">Switched audio output</string>
+    <string name="ui_result_unavailable_title">Cannot open audio controls right now</string>
+    <string name="ui_result_target_phone_speaker">Requested output: Phone Speaker</string>
+    <string name="ui_result_target_hearing_aids">Requested output: Hearing Aids</string>
+
+    <!-- Home-screen shortcuts -->
+    <string name="ui_shortcuts_section_title">Add to Home Screen</string>
+    <string name="ui_shortcuts_intro">Put large one-tap icons directly on your Pixel home screen.</string>
+    <string name="ui_pin_phone_speaker">Add \"Phone Speaker\" Shortcut</string>
+    <string name="ui_pin_phone_speaker_cd">Add Phone Speaker shortcut to your home screen.</string>
+    <string name="ui_pin_hearing_aids">Add \"Hearing Aids\" Shortcut</string>
+    <string name="ui_pin_hearing_aids_cd">Add Hearing Aids shortcut to your home screen.</string>
+    <string name="ui_pin_outcome_requested">Shortcut prompt opened. Tap Add on your screen to place it.</string>
+    <string name="ui_pin_outcome_already_pinned">That shortcut is already on your home screen.</string>
+    <string name="ui_pin_outcome_unsupported">Automatic pinning is not supported by your launcher. Use the 1x1 widget or app icon steps below.</string>
+    <string name="ui_pin_outcome_failed">Could not pin automatically. Use the 1x1 widget or app icon steps below.</string>
+    <string name="ui_pin_fallback_title">If your home screen does not add shortcuts automatically</string>
+    <string name="ui_pin_fallback_body">Touch and hold an empty spot on your home screen, tap Widgets, find Audio Output, and drag the 1x1 Phone Speaker or Hearing Aids widget onto your screen. You can also touch and hold the Audio Output app icon and drag a shortcut onto your home screen.</string>
+
+    <!-- Footer actions -->
+    <string name="ui_footer_help">Help &amp; Guide</string>
+    <string name="ui_footer_help_cd">Open Help and Guide</string>
+    <string name="ui_footer_diagnostics">Device Diagnostics</string>
+    <string name="ui_footer_diagnostics_cd">Open Device Diagnostics</string>
+
+    <!-- Help screen -->
+    <string name="help_title">Help &amp; Guide</string>
+    <string name="help_back">Back</string>
+    <string name="help_back_cd">Back to main Audio Output screen</string>
+    <string name="help_intro">Simple steps for moving music, videos, and podcasts between your hearing aids and your Pixel phone speaker.</string>
+    <string name="help_sec1_title">How to move media to your phone speaker</string>
+    <string name="help_sec1_body">1. Start playing your video, music, or podcast (for example in YouTube, Spotify, or Chrome).\n2. Tap Phone Speaker in this app or on your home screen.\n3. When the Pixel audio window opens, tap This phone.\n4. Your hearing aids stay paired and connected for phone calls and later use.</string>
+    <string name="help_sec1_placeholder_title">Screenshot placeholder — Pixel Output Switcher (Phone Speaker)</string>
+    <string name="help_sec1_placeholder_body">Screenshot placeholder — capture actual Pixel Output Switcher screen showing \"This phone\" during real-device check.</string>
+
+    <string name="help_sec2_title">How to switch back to your hearing aids</string>
+    <string name="help_sec2_body">1. Make sure your hearing aids are turned on and connected.\n2. Tap Hearing Aids in this app or on your home screen.\n3. When the Pixel audio window opens, tap your hearing aids\' name.\n4. If the audio window does not appear, press a volume button on the side of your Pixel, tap the speaker icon on the volume slider, and pick your hearing aids.</string>
+    <string name="help_sec2_placeholder_title">Screenshot placeholder — Pixel Output Switcher (Hearing Aids)</string>
+    <string name="help_sec2_placeholder_body">Screenshot placeholder — capture actual Pixel Output Switcher or Volume Panel screen showing connected hearing aids during real-device check.</string>
+
+    <string name="help_sec3_title">What happens during phone calls</string>
+    <string name="help_sec3_body">This app only controls media audio (music, video, podcasts, and spoken articles). It does not change or interrupt live phone calls, and it never turns off Bluetooth or disconnects your hearing aids.\n\nDuring a phone call, use the Speaker button directly on your phone call screen if you want call audio on the phone speaker.</string>
+
+    <string name="help_sec4_title">How to put icons on your home screen</string>
+    <string name="help_sec4_body">Option A — In this app:\nScroll down on the main screen to \"Add to Home Screen\" and tap Add \"Phone Speaker\" Shortcut and Add \"Hearing Aids\" Shortcut.\n\nOption B — Long-press the app icon:\nTouch and hold the Audio Output app icon on your home screen or apps list, then drag Phone Speaker and Hearing Aids onto your home screen.\n\nOption C — 1x1 Home-screen widgets:\nTouch and hold an empty spot on your home screen, tap Widgets, open Audio Output, and drag the 1x1 Phone Speaker or Hearing Aids widget onto your screen.</string>
+    <string name="help_sec4_placeholder_title">Screenshot placeholder — Pixel Home Screen Shortcuts &amp; Widgets</string>
+    <string name="help_sec4_placeholder_body">Screenshot placeholder — capture actual Pixel home screen with Phone Speaker and Hearing Aids icons or 1x1 widgets during real-device check.</string>
+
+    <!-- Diagnostics screen -->
+    <string name="diag_title">Device Diagnostics</string>
+    <string name="diag_subtitle">Local-only audio and device details for troubleshooting. Nothing leaves your phone.</string>
+    <string name="diag_back">Back</string>
+    <string name="diag_back_cd">Close Device Diagnostics and return to main screen</string>
+    <string name="diag_refresh">Refresh</string>
+    <string name="diag_refresh_cd">Refresh diagnostic values</string>
+    <string name="diag_copy_button">Copy Diagnostics</string>
+    <string name="diag_copy_button_cd">Copy diagnostics report to clipboard</string>
+    <string name="diag_copied_confirmation">Copied diagnostics</string>
+    <string name="diag_label_device">Device</string>
+    <string name="diag_label_android">Android version / SDK</string>
+    <string name="diag_label_output_switcher">System Output Switcher support</string>
+    <string name="diag_label_settings_actions">Resolvable Settings actions</string>
+    <string name="diag_label_output_devices">Output devices summary</string>
+    <string name="diag_label_audio_mode">Audio mode</string>
+    <string name="diag_label_music_active">Music active</string>
+    <string name="diag_label_playback_count">Active playback count</string>
+    <string name="diag_value_yes">Supported (API 34+)</string>
+    <string name="diag_value_no">Not supported on this API level</string>
+    <string name="diag_value_true">Yes</string>
+    <string name="diag_value_false">No</string>
+    <string name="diag_value_none">None detected</string>
 </resources>

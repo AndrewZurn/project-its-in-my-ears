@@ -1,43 +1,232 @@
 package dev.itsinmyears.audioshortcut
 
+import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.itsinmyears.audioshortcut.domain.AppHost
+import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
+import dev.itsinmyears.audioshortcut.domain.AudioOutputController
+import dev.itsinmyears.audioshortcut.domain.AudioRouteTarget
+import dev.itsinmyears.audioshortcut.domain.DiagnosticReport
+import dev.itsinmyears.audioshortcut.domain.OutputSwitcherTier
+import dev.itsinmyears.audioshortcut.domain.PinShortcutOutcome
+import dev.itsinmyears.audioshortcut.domain.ShortcutPinningController
+import dev.itsinmyears.audioshortcut.domain.SwitchResult
+import dev.itsinmyears.audioshortcut.ui.AccessibleActionScreen
+import dev.itsinmyears.audioshortcut.ui.DiagnosticsSheet
+import dev.itsinmyears.audioshortcut.ui.HelpScreen
+import dev.itsinmyears.audioshortcut.ui.theme.AccessibleTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
-/** Placeholder entry activity until the full accessible UI is wired in. */
+private enum class Screen {
+    MAIN,
+    HELP,
+    DIAGNOSTICS,
+}
+
+/** Main accessible UI entry activity for media audio switching, shortcut setup, help, and diagnostics. */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val appHost = (application as? AppHost) ?: PreviewFallbackHost
         setContent {
-            MaterialTheme {
-                PlaceholderScreen()
+            AccessibleTheme {
+                AudioOutputAppContent(appHost = appHost)
             }
         }
     }
 }
 
 @Composable
-private fun PlaceholderScreen() {
-    Scaffold { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(text = stringResource(id = R.string.app_name))
+private fun AudioOutputAppContent(appHost: AppHost) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val environmentState by remember(appHost) {
+        appHost.observeEnvironmentState()
+    }.collectAsStateWithLifecycle(initialValue = AudioEnvironmentState())
+
+    var currentScreen by rememberSaveable { mutableStateOf(Screen.MAIN) }
+    var lastSwitchResult by remember { mutableStateOf<SwitchResult?>(null) }
+    var lastActionTarget by remember { mutableStateOf<AudioRouteTarget?>(null) }
+    var isSwitching by remember { mutableStateOf(false) }
+    var pinningSupported by remember(appHost) {
+        mutableStateOf(appHost.shortcutPinningController.isPinningSupported())
+    }
+    var pinStatusMessage by remember { mutableStateOf<String?>(null) }
+    var diagnosticReport by remember(appHost) {
+        mutableStateOf(appHost.buildDiagnosticReport())
+    }
+
+    BackHandler(enabled = currentScreen != Screen.MAIN) {
+        currentScreen = Screen.MAIN
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+    ) { innerPadding ->
+        val contentModifier = Modifier.padding(innerPadding)
+
+        when (currentScreen) {
+            Screen.MAIN -> {
+                AccessibleActionScreen(
+                    environmentState = environmentState,
+                    lastSwitchResult = lastSwitchResult,
+                    lastActionTarget = lastActionTarget,
+                    pinningSupported = pinningSupported,
+                    pinStatusMessage = pinStatusMessage,
+                    onPhoneSpeakerClick = {
+                        if (!isSwitching) {
+                            scope.launch {
+                                isSwitching = true
+                                try {
+                                    lastActionTarget = AudioRouteTarget.PHONE_SPEAKER
+                                    lastSwitchResult = appHost.audioOutputController.switchToPhoneSpeaker()
+                                } finally {
+                                    isSwitching = false
+                                }
+                            }
+                        }
+                    },
+                    onHearingAidsClick = {
+                        if (!isSwitching) {
+                            scope.launch {
+                                isSwitching = true
+                                try {
+                                    lastActionTarget = AudioRouteTarget.HEARING_AIDS
+                                    lastSwitchResult = appHost.audioOutputController.switchToHearingAids()
+                                } finally {
+                                    isSwitching = false
+                                }
+                            }
+                        }
+                    },
+                    onPinPhoneSpeaker = {
+                        val outcome = appHost.shortcutPinningController.requestPinPhoneSpeaker()
+                        if (outcome == PinShortcutOutcome.UNSUPPORTED_BY_LAUNCHER) {
+                            pinningSupported = false
+                        }
+                        pinStatusMessage = formatPinOutcome(context, outcome)
+                    },
+                    onPinHearingAids = {
+                        val outcome = appHost.shortcutPinningController.requestPinHearingAids()
+                        if (outcome == PinShortcutOutcome.UNSUPPORTED_BY_LAUNCHER) {
+                            pinningSupported = false
+                        }
+                        pinStatusMessage = formatPinOutcome(context, outcome)
+                    },
+                    onOpenHelp = {
+                        currentScreen = Screen.HELP
+                    },
+                    onOpenDiagnostics = {
+                        diagnosticReport = appHost.buildDiagnosticReport()
+                        currentScreen = Screen.DIAGNOSTICS
+                    },
+                    modifier = contentModifier,
+                )
+            }
+
+            Screen.HELP -> {
+                HelpScreen(
+                    onBack = { currentScreen = Screen.MAIN },
+                    modifier = contentModifier,
+                )
+            }
+
+            Screen.DIAGNOSTICS -> {
+                DiagnosticsSheet(
+                    report = diagnosticReport,
+                    onBack = { currentScreen = Screen.MAIN },
+                    onRefresh = { diagnosticReport = appHost.buildDiagnosticReport() },
+                    modifier = contentModifier,
+                )
+            }
         }
+    }
+}
+
+private fun formatPinOutcome(
+    context: Context,
+    outcome: PinShortcutOutcome,
+): String = when (outcome) {
+    PinShortcutOutcome.REQUESTED -> context.getString(R.string.ui_pin_outcome_requested)
+    PinShortcutOutcome.ALREADY_PINNED -> context.getString(R.string.ui_pin_outcome_already_pinned)
+    PinShortcutOutcome.UNSUPPORTED_BY_LAUNCHER -> context.getString(R.string.ui_pin_outcome_unsupported)
+    PinShortcutOutcome.FAILED -> context.getString(R.string.ui_pin_outcome_failed)
+}
+
+/** Safe standalone fallback used in Compose previews or isolated Activity tests without `AudioShortcutApp`. */
+internal object PreviewFallbackHost : AppHost {
+    override val audioOutputController: AudioOutputController = object : AudioOutputController {
+        override suspend fun switchToPhoneSpeaker(): SwitchResult =
+            SwitchResult.NeedsUserAction(
+                instruction = "Press a volume button, tap the output icon, and choose \"This phone\".",
+                openedControlLabel = "Manual steps required",
+                tierUsed = OutputSwitcherTier.MANUAL_INSTRUCTIONS_ONLY,
+            )
+
+        override suspend fun switchToHearingAids(): SwitchResult =
+            SwitchResult.NeedsUserAction(
+                instruction = "Press a volume button, tap the output icon, and choose your hearing aids.",
+                openedControlLabel = "Manual steps required",
+                tierUsed = OutputSwitcherTier.MANUAL_INSTRUCTIONS_ONLY,
+            )
+    }
+
+    override val shortcutPinningController: ShortcutPinningController =
+        object : ShortcutPinningController {
+            override fun isPinningSupported(): Boolean = false
+            override fun requestPinPhoneSpeaker(): PinShortcutOutcome =
+                PinShortcutOutcome.UNSUPPORTED_BY_LAUNCHER
+
+            override fun requestPinHearingAids(): PinShortcutOutcome =
+                PinShortcutOutcome.UNSUPPORTED_BY_LAUNCHER
+        }
+
+    override fun observeEnvironmentState(): Flow<AudioEnvironmentState> =
+        flowOf(AudioEnvironmentState())
+
+    override fun buildDiagnosticReport(): DiagnosticReport = DiagnosticReport(
+        deviceManufacturer = Build.MANUFACTURER ?: "Unknown",
+        deviceModel = Build.MODEL ?: "Preview",
+        androidRelease = Build.VERSION.RELEASE ?: "Unknown",
+        sdkInt = Build.VERSION.SDK_INT,
+        supportsSystemOutputSwitcher = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+        resolvableSettingsActions = emptyList(),
+        outputDevicesSummary = emptyList(),
+        audioModeDescription = "MODE_NORMAL",
+        isMusicActive = false,
+        activePlaybackCount = 0,
+    )
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun MainScreenPreview() {
+    AccessibleTheme {
+        AudioOutputAppContent(appHost = PreviewFallbackHost)
     }
 }

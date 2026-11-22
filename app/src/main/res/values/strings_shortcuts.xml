@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Static & pinned home-screen shortcuts -->
+    <string name="shortcut_phone_speaker_short_label">Phone Speaker</string>
+    <string name="shortcut_phone_speaker_long_label">Switch media to Phone Speaker</string>
+    <string name="shortcut_phone_speaker_disabled_message">Phone Speaker shortcut unavailable</string>
+
+    <string name="shortcut_hearing_aids_short_label">Hearing Aids</string>
+    <string name="shortcut_hearing_aids_long_label">Switch media to Hearing Aids</string>
+    <string name="shortcut_hearing_aids_disabled_message">Hearing Aids shortcut unavailable</string>
+
+    <!-- 1x1 Home-screen widgets -->
+    <string name="widget_phone_speaker_label">Phone Speaker</string>
+    <string name="widget_phone_speaker_description">One-tap button to open audio controls for switching media to the phone speaker</string>
+    <string name="widget_phone_speaker_cd">Phone Speaker. Open audio controls to switch media to the phone speaker</string>
+
+    <string name="widget_hearing_aids_label">Hearing Aids</string>
+    <string name="widget_hearing_aids_description">One-tap button to open audio controls for switching media to your hearing aids</string>
+    <string name="widget_hearing_aids_cd">Hearing Aids. Open audio controls to switch media to your hearing aids</string>
+
+    <!-- ShortcutEntryActivity UI -->
+    <string name="shortcut_entry_title_phone_speaker">Phone Speaker</string>
+    <string name="shortcut_entry_title_hearing_aids">Hearing Aids</string>
+    <string name="shortcut_entry_title_unknown">Audio Output</string>
+
+    <string name="shortcut_entry_subtitle_phone_speaker">Move media playback to your phone\'s speaker</string>
+    <string name="shortcut_entry_subtitle_hearing_aids">Move media playback to your hearing aids</string>
+    <string name="shortcut_entry_subtitle_unknown">Choose where your media plays</string>
+
+    <string name="shortcut_entry_opening_controls">Opening audio controls…</string>
+    <string name="shortcut_entry_opening_controls_hint">Stay on this screen while system audio controls open.</string>
+    <string name="shortcut_entry_switched_title">Switched audio output</string>
+    <string name="shortcut_entry_switched_body">Media audio is now playing through the selected output.</string>
+    <string name="shortcut_entry_unavailable_title">Cannot open audio controls</string>
+    <string name="shortcut_entry_missing_target_reason">Could not tell whether you wanted Phone Speaker or Hearing Aids. Tap Open App to choose manually.</string>
+    <string name="shortcut_entry_controller_missing_reason">Audio controls are not ready right now. Tap Open App to switch from the main screen.</string>
+
+    <string name="shortcut_entry_btn_try_again">Try Again</string>
+    <string name="shortcut_entry_btn_open_app">Open App</string>
+    <string name="shortcut_entry_btn_done">Done</string>
+
+    <string name="shortcut_entry_cd_try_again">Try Again. Re-open audio output controls</string>
+    <string name="shortcut_entry_cd_open_app">Open App. Open the main Audio Output screen</string>
+    <string name="shortcut_entry_cd_done">Done. Close this shortcut screen</string>
+</resources>

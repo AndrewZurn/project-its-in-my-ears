@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_phone_speaker"
+        android:shortcutDisabledMessage="@string/shortcut_phone_speaker_disabled_message"
+        android:shortcutId="shortcut_phone_speaker"
+        android:shortcutLongLabel="@string/shortcut_phone_speaker_long_label"
+        android:shortcutShortLabel="@string/shortcut_phone_speaker_short_label">
+        <intent
+            android:action="dev.itsinmyears.audioshortcut.action.PHONE_SPEAKER"
+            android:targetClass="dev.itsinmyears.audioshortcut.shortcut.ShortcutEntryActivity"
+            android:targetPackage="dev.itsinmyears.audioshortcut">
+            <extra
+                android:name="dev.itsinmyears.audioshortcut.extra.TARGET"
+                android:value="PHONE_SPEAKER" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_hearing_aids"
+        android:shortcutDisabledMessage="@string/shortcut_hearing_aids_disabled_message"
+        android:shortcutId="shortcut_hearing_aids"
+        android:shortcutLongLabel="@string/shortcut_hearing_aids_long_label"
+        android:shortcutShortLabel="@string/shortcut_hearing_aids_short_label">
+        <intent
+            android:action="dev.itsinmyears.audioshortcut.action.HEARING_AIDS"
+            android:targetClass="dev.itsinmyears.audioshortcut.shortcut.ShortcutEntryActivity"
+            android:targetPackage="dev.itsinmyears.audioshortcut">
+            <extra
+                android:name="dev.itsinmyears.audioshortcut.extra.TARGET"
+                android:value="HEARING_AIDS" />
+        </intent>
+    </shortcut>
+</shortcuts>
