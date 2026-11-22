@@ -20,7 +20,7 @@ interface OutputControlLauncher {
  * [AudioManager.adjustStreamVolume] UI trigger (API 31+), and resolved public Settings Intents.
  */
 class AndroidOutputControlLauncher(
-    private val context: Context,
+    context: Context,
     private val capabilityProbe: AudioRouteCapabilityProbe,
 ) : OutputControlLauncher {
 

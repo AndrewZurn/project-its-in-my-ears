@@ -649,7 +649,7 @@ private fun FooterActionsSection(
             onClick = onOpenHelp,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
+                .heightIn(min = 56.dp)
                 .semantics {
                     contentDescription = helpCd
                     role = Role.Button
@@ -684,7 +684,7 @@ private fun FooterActionsSection(
             onClick = onOpenDiagnostics,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
+                .heightIn(min = 56.dp)
                 .semantics {
                     contentDescription = diagnosticsCd
                     role = Role.Button

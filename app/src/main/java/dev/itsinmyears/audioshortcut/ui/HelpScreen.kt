@@ -65,7 +65,7 @@ fun HelpScreen(
         OutlinedButton(
             onClick = onBack,
             modifier = Modifier
-                .heightIn(min = 52.dp)
+                .heightIn(min = 56.dp)
                 .semantics {
                     contentDescription = backCd
                     role = Role.Button

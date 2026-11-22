@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,6 +88,7 @@ fun formatDiagnosticReport(report: DiagnosticReport): String = buildString {
  * Full-screen local diagnostics sheet showing every [DiagnosticReport] field and a large
  * clipboard copy control.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiagnosticsSheet(
     report: DiagnosticReport,
@@ -133,15 +136,15 @@ fun DiagnosticsSheet(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             OutlinedButton(
                 onClick = onBack,
                 modifier = Modifier
-                    .heightIn(min = 52.dp)
+                    .heightIn(min = 56.dp)
                     .semantics {
                         contentDescription = backCd
                         role = Role.Button
@@ -173,7 +176,7 @@ fun DiagnosticsSheet(
                         onRefresh()
                     },
                     modifier = Modifier
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 56.dp)
                         .semantics {
                             contentDescription = refreshCd
                             role = Role.Button
@@ -218,10 +221,12 @@ fun DiagnosticsSheet(
             onClick = {
                 val formatted = formatDiagnosticReport(report)
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
-                clipboard?.setPrimaryClip(
-                    ClipData.newPlainText("Audio Output Diagnostics", formatted),
-                )
-                copiedConfirmed = true
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText("Audio Output Diagnostics", formatted),
+                    )
+                    copiedConfirmed = true
+                }
             },
             modifier = Modifier
                 .fillMaxWidth()

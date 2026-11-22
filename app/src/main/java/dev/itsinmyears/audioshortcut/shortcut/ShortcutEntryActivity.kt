@@ -3,6 +3,8 @@ package dev.itsinmyears.audioshortcut.shortcut
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -268,11 +270,25 @@ class ShortcutEntryActivity : ComponentActivity() {
             component = ComponentName(packageName, MAIN_ACTIVITY_CLASS_NAME)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
+        val isResolvable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.resolveActivity(
+                launchIntent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+            ) != null
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.resolveActivity(launchIntent, PackageManager.MATCH_DEFAULT_ONLY) != null
+        }
+        if (!isResolvable) {
+            return
+        }
         try {
             startActivity(launchIntent)
             finish()
         } catch (_: ActivityNotFoundException) {
             // Keep recovery UI open if main activity cannot be launched.
+        } catch (_: SecurityException) {
+            // Keep recovery UI open if main activity launch is denied.
         }
     }
 

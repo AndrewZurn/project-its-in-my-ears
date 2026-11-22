@@ -301,11 +301,11 @@ class AccessibleActionScreenTest {
         composeTestRule.onNodeWithText("Help & Guide")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertHeightIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(56.dp)
         composeTestRule.onNodeWithText("Device Diagnostics")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertHeightIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(56.dp)
     }
 
     @Test
@@ -369,7 +369,7 @@ class AccessibleActionScreenTest {
         composeTestRule.onNodeWithText("Back")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertHeightIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(56.dp)
             .performClick()
         assertEquals(1, backClicks)
 
@@ -439,5 +439,59 @@ class AccessibleActionScreenTest {
         assertTrue(clipText.contains("Google Pixel 8"))
         assertTrue(clipText.contains("SDK 35"))
         assertTrue(clipText.contains("Hearing Aid (Phonak)"))
+    }
+
+    @Test
+    fun diagnosticsSheet_fontScale200Percent_buttonsMeet56dpAndWrapCleanly() {
+        val sampleReport = DiagnosticReport(
+            deviceManufacturer = "Google",
+            deviceModel = "Pixel 8",
+            androidRelease = "15",
+            sdkInt = 35,
+            supportsSystemOutputSwitcher = true,
+            resolvableSettingsActions = listOf("android.settings.SOUND_SETTINGS"),
+            outputDevicesSummary = listOf("Built-in Speaker (Pixel 8)"),
+            audioModeDescription = "MODE_NORMAL",
+            isMusicActive = false,
+            activePlaybackCount = 0,
+        )
+        var backClicks = 0
+        var refreshClicks = 0
+
+        composeTestRule.setContent {
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = currentDensity.density,
+                    fontScale = 2.0f,
+                ),
+            ) {
+                AccessibleTheme {
+                    DiagnosticsSheet(
+                        report = sampleReport,
+                        onBack = { backClicks++ },
+                        onRefresh = { refreshClicks++ },
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Back")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+        composeTestRule.onNodeWithText("Refresh")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+        composeTestRule.onNodeWithText("Copy Diagnostics")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+
+        assertEquals(1, backClicks)
+        assertEquals(1, refreshClicks)
     }
 }

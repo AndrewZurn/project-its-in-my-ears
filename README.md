@@ -27,6 +27,7 @@ Package root: `dev.itsinmyears.audioshortcut` (`applicationId = "dev.itsinmyears
 
 ```text
 app/src/main/java/dev/itsinmyears/audioshortcut/
+├── AppContainer.kt                   # Dependency wiring for audio & shortcut controllers
 ├── AudioShortcutApp.kt               # Application host implementing domain.AppHost
 ├── MainActivity.kt                   # Main Compose Activity (controls, pinning, Help, Diagnostics)
 ├── domain/
@@ -45,11 +46,12 @@ app/src/main/java/dev/itsinmyears/audioshortcut/
 │   └── AudioShortcutWidgets.kt       # 1x1 AppWidgetProvider fallbacks (Speaker & Hearing Aids)
 └── ui/
     ├── theme/AccessibleTheme.kt      # High-contrast light/dark Material 3 theme (sp-scaled)
-    ├── AccessibleActionScreen.kt     # >= 72dp main targets, >= 56dp pin buttons, TalkBack labels
+    ├── AccessibleActionScreen.kt     # >= 72dp main targets, >= 56dp buttons, TalkBack labels
     ├── HelpScreen.kt                 # Parent-friendly instructions & Wave 4 screenshot slots
     └── DiagnosticsSheet.kt           # Local-only Device Diagnostics view + Copy Diagnostics
 
 app/src/test/java/dev/itsinmyears/audioshortcut/
+├── AudioShortcutAppTest.kt           # Application wiring, foreground Activity tracking & host tests
 ├── domain/DomainContractSmokeTest.kt # Frozen contract smoke tests
 ├── audio/                            # Unit tests for probe, device status, coordinator
 ├── shortcut/                         # Unit/Robolectric tests for intents, pinning, entry activity
