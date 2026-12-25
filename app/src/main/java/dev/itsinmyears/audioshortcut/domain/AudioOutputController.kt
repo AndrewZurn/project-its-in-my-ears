@@ -32,6 +32,59 @@ enum class PinShortcutOutcome {
     FAILED,
 }
 
+/** Category used to display a clear icon for a user-saved Bluetooth audio device. */
+enum class SavedDeviceKind {
+    SPEAKER,
+    HEADPHONES,
+    OTHER_BLUETOOTH,
+}
+
+/** A user-saved Bluetooth output device retained locally in the app list. */
+data class SavedBluetoothDevice(
+    val id: String,
+    val name: String,
+    val kind: SavedDeviceKind = SavedDeviceKind.SPEAKER,
+    val matchProductName: String? = null,
+)
+
+/** A Bluetooth audio output device currently reported by [android.media.AudioManager]. */
+data class DetectedBluetoothDevice(
+    val name: String,
+    val suggestedKind: SavedDeviceKind = SavedDeviceKind.SPEAKER,
+)
+
+/** Result of trying to save a Bluetooth device into the local app list. */
+sealed interface SaveDeviceResult {
+    data class Saved(val device: SavedBluetoothDevice) : SaveDeviceResult
+    data object Duplicate : SaveDeviceResult
+    data object InvalidName : SaveDeviceResult
+}
+
+/** Local persistence contract for user-saved Bluetooth output devices. */
+interface SavedDeviceStore {
+    fun observeDevices(): Flow<List<SavedBluetoothDevice>>
+    fun getDevices(): List<SavedBluetoothDevice>
+    fun addDevice(
+        name: String,
+        kind: SavedDeviceKind = SavedDeviceKind.SPEAKER,
+        matchProductName: String? = null,
+    ): SaveDeviceResult
+    fun removeDevice(id: String): Boolean
+}
+
+/** Returns true when [device] matches a currently connected Bluetooth output device. */
+fun SavedBluetoothDevice.isLikelyConnected(connectedDevices: List<DetectedBluetoothDevice>): Boolean {
+    val targetMatch = matchProductName?.trim()?.takeIf { it.isNotEmpty() }
+    val targetName = name.trim()
+    return connectedDevices.any { detected ->
+        val detectedName = detected.name.trim()
+        detectedName.isNotEmpty() && (
+            (targetMatch != null && detectedName.equals(targetMatch, ignoreCase = true)) ||
+                detectedName.equals(targetName, ignoreCase = true)
+            )
+    }
+}
+
 /** Snapshot of current audio devices, call state, and best switching tier. */
 data class AudioEnvironmentState(
     val hearingAidState: HearingAidConnectionState = HearingAidConnectionState.DISCONNECTED,
@@ -40,6 +93,7 @@ data class AudioEnvironmentState(
     val isPhoneCallActive: Boolean = false,
     val hasBuiltInSpeaker: Boolean = true,
     val bestAvailableTier: OutputSwitcherTier = OutputSwitcherTier.MANUAL_INSTRUCTIONS_ONLY,
+    val connectedBluetoothDevices: List<DetectedBluetoothDevice> = emptyList(),
 )
 
 /** Local-only diagnostic summary for troubleshooting real-device behavior. */
@@ -56,10 +110,18 @@ data class DiagnosticReport(
     val activePlaybackCount: Int,
 )
 
-/** Entry point for switching media audio toward the phone speaker or hearing aids. */
+/** Entry point for switching media audio toward the phone speaker, hearing aids, or saved Bluetooth devices. */
 interface AudioOutputController {
     suspend fun switchToPhoneSpeaker(): SwitchResult
     suspend fun switchToHearingAids(): SwitchResult
+    suspend fun switchToBluetoothDevice(
+        deviceName: String,
+        isLikelyConnected: Boolean = false,
+    ): SwitchResult = SwitchResult.NeedsUserAction(
+        instruction = "Select \"$deviceName\" in audio controls.",
+        openedControlLabel = "Opened audio controls",
+        tierUsed = OutputSwitcherTier.MANUAL_INSTRUCTIONS_ONLY,
+    )
 }
 
 /** Outcome of a route switch attempt, distinguishing verified switches from assisted prompts. */
@@ -84,6 +146,24 @@ interface ShortcutPinningController {
 interface AppHost {
     val audioOutputController: AudioOutputController
     val shortcutPinningController: ShortcutPinningController
+    val savedDeviceStore: SavedDeviceStore
+        get() = EmptySavedDeviceStore
     fun observeEnvironmentState(): Flow<AudioEnvironmentState>
     fun buildDiagnosticReport(): DiagnosticReport
+    fun openBluetoothSettings(): Boolean = false
+}
+
+private object EmptySavedDeviceStore : SavedDeviceStore {
+    override fun observeDevices(): Flow<List<SavedBluetoothDevice>> =
+        kotlinx.coroutines.flow.flowOf(emptyList())
+
+    override fun getDevices(): List<SavedBluetoothDevice> = emptyList()
+
+    override fun addDevice(
+        name: String,
+        kind: SavedDeviceKind,
+        matchProductName: String?,
+    ): SaveDeviceResult = SaveDeviceResult.InvalidName
+
+    override fun removeDevice(id: String): Boolean = false
 }

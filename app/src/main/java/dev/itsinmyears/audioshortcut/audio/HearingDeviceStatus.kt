@@ -9,8 +9,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
+import dev.itsinmyears.audioshortcut.domain.DetectedBluetoothDevice
 import dev.itsinmyears.audioshortcut.domain.HearingAidConnectionState
 import dev.itsinmyears.audioshortcut.domain.OutputSwitcherTier
+import dev.itsinmyears.audioshortcut.domain.SavedDeviceKind
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -130,6 +132,7 @@ internal fun mapDeviceSnapshot(
     }
 
     val hasBuiltInSpeaker = devices.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    val connectedBluetoothDevices = extractConnectedBluetoothDevices(devices)
 
     return AudioEnvironmentState(
         hearingAidState = hearingAidState,
@@ -138,7 +141,35 @@ internal fun mapDeviceSnapshot(
         isPhoneCallActive = isCallActiveMode(audioMode = audioMode, sdkInt = sdkInt),
         hasBuiltInSpeaker = hasBuiltInSpeaker,
         bestAvailableTier = bestAvailableTier,
+        connectedBluetoothDevices = connectedBluetoothDevices,
     )
+}
+
+@SuppressLint("InlinedApi")
+internal fun extractConnectedBluetoothDevices(
+    devices: List<OutputDeviceDescriptor>,
+): List<DetectedBluetoothDevice> {
+    val seenNames = mutableSetOf<String>()
+    return buildList {
+        devices.forEach { device ->
+            val suggestedKind = bluetoothKindForDeviceType(device.type) ?: return@forEach
+            val name = device.productName?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+            val normalized = name.lowercase()
+            if (seenNames.add(normalized)) {
+                add(DetectedBluetoothDevice(name = name, suggestedKind = suggestedKind))
+            }
+        }
+    }
+}
+
+@SuppressLint("InlinedApi")
+private fun bluetoothKindForDeviceType(type: Int): SavedDeviceKind? = when (type) {
+    AudioDeviceInfo.TYPE_BLE_SPEAKER -> SavedDeviceKind.SPEAKER
+    AudioDeviceInfo.TYPE_BLE_HEADSET -> SavedDeviceKind.HEADPHONES
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+    AudioDeviceInfo.TYPE_BLE_BROADCAST -> SavedDeviceKind.OTHER_BLUETOOTH
+    else -> null
 }
 
 @SuppressLint("InlinedApi")

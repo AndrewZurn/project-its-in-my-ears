@@ -24,12 +24,38 @@ class AudioRouteCoordinator(
 ) : AudioOutputController {
 
     override suspend fun switchToPhoneSpeaker(): SwitchResult =
-        requestSwitch(AudioRouteTarget.PHONE_SPEAKER)
+        requestSwitch(RouteTarget.PhoneSpeaker)
 
     override suspend fun switchToHearingAids(): SwitchResult =
-        requestSwitch(AudioRouteTarget.HEARING_AIDS)
+        requestSwitch(RouteTarget.HearingAids)
 
-    private fun requestSwitch(target: AudioRouteTarget): SwitchResult {
+    override suspend fun switchToBluetoothDevice(
+        deviceName: String,
+        isLikelyConnected: Boolean,
+    ): SwitchResult = requestSwitch(
+        RouteTarget.BluetoothDevice(
+            name = deviceName.trim().ifEmpty { "Bluetooth device" },
+            isLikelyConnected = isLikelyConnected,
+        ),
+    )
+
+    fun openBluetoothSettings(): Boolean {
+        val launchContext = activityProvider() ?: fallbackContext
+        return runLauncherStep(fallback = false) {
+            launcher.tryOpenBluetoothSettings(launchContext)
+        }
+    }
+
+    private sealed interface RouteTarget {
+        data object PhoneSpeaker : RouteTarget
+        data object HearingAids : RouteTarget
+        data class BluetoothDevice(
+            val name: String,
+            val isLikelyConnected: Boolean,
+        ) : RouteTarget
+    }
+
+    private fun requestSwitch(target: RouteTarget): SwitchResult {
         val state = environmentSource.snapshot()
 
         if (state.isPhoneCallActive) {
@@ -37,14 +63,14 @@ class AudioRouteCoordinator(
                 "You are on a phone call. This app only switches media audio — use the Speaker button on your call screen.",
             )
         }
-        if (target == AudioRouteTarget.HEARING_AIDS &&
+        if (target == RouteTarget.HearingAids &&
             state.hearingAidState == HearingAidConnectionState.DISCONNECTED
         ) {
             return SwitchResult.Unavailable(
                 "No hearing aids are connected. Make sure they are turned on and paired in Bluetooth settings.",
             )
         }
-        if (target == AudioRouteTarget.PHONE_SPEAKER && !state.hasBuiltInSpeaker) {
+        if (target == RouteTarget.PhoneSpeaker && !state.hasBuiltInSpeaker) {
             return SwitchResult.Unavailable(
                 "Built-in phone speaker was not detected on this device.",
             )
@@ -94,7 +120,7 @@ class AudioRouteCoordinator(
     }
 
     private fun assistedResult(
-        target: AudioRouteTarget,
+        target: RouteTarget,
         tier: OutputSwitcherTier,
         openedControlLabel: String,
         state: AudioEnvironmentState,
@@ -120,18 +146,24 @@ class AudioRouteCoordinator(
         }
 
     private fun buildInstruction(
-        target: AudioRouteTarget,
+        target: RouteTarget,
         tier: OutputSwitcherTier,
         state: AudioEnvironmentState,
         settingsAction: String? = null,
     ): String {
         val targetLabel = when (target) {
-            AudioRouteTarget.PHONE_SPEAKER -> "\"This phone\""
-            AudioRouteTarget.HEARING_AIDS ->
+            RouteTarget.PhoneSpeaker -> "\"This phone\""
+            RouteTarget.HearingAids ->
                 state.hearingAidName?.let { "your hearing aids ($it)" } ?: "your hearing aids"
+            is RouteTarget.BluetoothDevice -> "\"${target.name}\""
+        }
+        val disconnectedBluetoothHint = if (target is RouteTarget.BluetoothDevice && !target.isLikelyConnected) {
+            " If it is not listed, make sure it is turned on and paired in Bluetooth settings."
+        } else {
+            ""
         }
 
-        return when (tier) {
+        val baseInstruction = when (tier) {
             OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER -> {
                 if (state.isMediaLikelyActive) {
                     "Select $targetLabel in audio controls."
@@ -151,7 +183,11 @@ class AudioRouteCoordinator(
                     Settings.ACTION_SOUND_SETTINGS ->
                         "In Sound settings, open Media or output options and choose $targetLabel."
                     Settings.ACTION_BLUETOOTH_SETTINGS ->
-                        "In Bluetooth settings, open your hearing aids' options to choose $targetLabel for media."
+                        if (target is RouteTarget.BluetoothDevice) {
+                            "In Bluetooth settings, make sure $targetLabel is connected and set for media."
+                        } else {
+                            "In Bluetooth settings, open your hearing aids' options to choose $targetLabel for media."
+                        }
                     Settings.ACTION_ACCESSIBILITY_SETTINGS ->
                         "In Accessibility settings, open Hearing devices to check media output for $targetLabel."
                     else ->
@@ -171,6 +207,7 @@ class AudioRouteCoordinator(
                 }
             }
         }
+        return baseInstruction + disconnectedBluetoothHint
     }
 
     companion object {

@@ -3,7 +3,7 @@
     <string name="app_name">Audio Output</string>
 
     <!-- Main screen -->
-    <string name="ui_main_subtitle">Move music and videos between your phone speaker and hearing aids.</string>
+    <string name="ui_main_subtitle">Move music and videos between your phone speaker, hearing aids, and saved Bluetooth devices.</string>
     <string name="ui_status_section_title">Current Audio Status</string>
     <string name="ui_status_hearing_aids_asha">Hearing aids connected (ASHA)</string>
     <string name="ui_status_hearing_aids_le_audio">Hearing aids connected (LE Audio)</string>
@@ -25,12 +25,43 @@
     <string name="ui_action_hearing_aids_sub">Play music or video in your hearing aids</string>
     <string name="ui_action_hearing_aids_cd">Hearing Aids. Open audio controls to play media in your hearing aids.</string>
     <string name="ui_action_hearing_aids_disconnected_cd">Hearing Aids. No hearing aids connected. Tap for guidance.</string>
+    <string name="ui_action_bt_device_connected_sub">Connected — play media on this device</string>
+    <string name="ui_action_bt_device_saved_sub">Play media on this device</string>
+    <string name="ui_action_bt_device_cd">%1$s. Open audio controls to play media on %1$s.</string>
+    <string name="ui_action_bt_device_connected_cd">%1$s. Connected. Open audio controls to play media on %1$s.</string>
+    <string name="ui_action_remove_bt_device_cd">Remove %1$s from your saved devices</string>
+    <string name="ui_action_add_bt_device">Add Bluetooth Device</string>
+    <string name="ui_action_add_bt_device_cd">Add a new Bluetooth speaker or headset to your saved list.</string>
+
+    <!-- Add & remove Bluetooth device dialogs -->
+    <string name="ui_add_bt_title">Add Bluetooth Device</string>
+    <string name="ui_add_bt_connected_title">Connected now — tap to add</string>
+    <string name="ui_add_bt_connected_item_cd">Add %1$s to your saved devices</string>
+    <string name="ui_add_bt_manual_title">Or enter a device name</string>
+    <string name="ui_add_bt_name_label">Device name</string>
+    <string name="ui_add_bt_name_placeholder">Example: Kitchen Speaker</string>
+    <string name="ui_add_bt_kind_label">Device type</string>
+    <string name="ui_add_bt_kind_speaker">Speaker</string>
+    <string name="ui_add_bt_kind_headphones">Headphones</string>
+    <string name="ui_add_bt_kind_other">Other</string>
+    <string name="ui_add_bt_save">Save Device</string>
+    <string name="ui_add_bt_cancel">Cancel</string>
+    <string name="ui_add_bt_open_settings">Open Bluetooth Settings</string>
+    <string name="ui_add_bt_open_settings_hint">Need to pair a new speaker first? Open Bluetooth Settings to connect it, then come back here.</string>
+    <string name="ui_add_bt_error_invalid_name">Enter a device name to save it.</string>
+    <string name="ui_add_bt_error_duplicate">That device is already in your list.</string>
+    <string name="ui_add_bt_error_open_settings">Could not open Bluetooth Settings on this phone.</string>
+    <string name="ui_remove_bt_title">Remove %1$s?</string>
+    <string name="ui_remove_bt_body">This only removes %1$s from this app\'s list. It stays paired in your phone\'s Bluetooth settings.</string>
+    <string name="ui_remove_bt_confirm">Remove</string>
+    <string name="ui_remove_bt_cancel">Keep</string>
 
     <!-- Result banner -->
     <string name="ui_result_switched">Switched audio output</string>
     <string name="ui_result_unavailable_title">Cannot open audio controls right now</string>
     <string name="ui_result_target_phone_speaker">Requested output: Phone Speaker</string>
     <string name="ui_result_target_hearing_aids">Requested output: Hearing Aids</string>
+    <string name="ui_result_target_custom">Requested output: %1$s</string>
 
     <!-- Home-screen shortcuts -->
     <string name="ui_shortcuts_section_title">Add to Home Screen</string>

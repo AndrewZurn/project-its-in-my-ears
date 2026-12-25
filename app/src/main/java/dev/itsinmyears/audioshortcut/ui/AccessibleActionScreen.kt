@@ -21,9 +21,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Info
@@ -36,6 +38,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -59,12 +62,14 @@ import dev.itsinmyears.audioshortcut.R
 import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
 import dev.itsinmyears.audioshortcut.domain.AudioRouteTarget
 import dev.itsinmyears.audioshortcut.domain.HearingAidConnectionState
+import dev.itsinmyears.audioshortcut.domain.SavedBluetoothDevice
 import dev.itsinmyears.audioshortcut.domain.SwitchResult
+import dev.itsinmyears.audioshortcut.domain.isLikelyConnected
 import dev.itsinmyears.audioshortcut.ui.theme.AccessibleThemeTokens
 
 /**
  * Pure state-driven main screen offering large, high-contrast controls for moving media playback
- * between the Pixel phone speaker and connected hearing aids.
+ * between the Pixel phone speaker, connected hearing aids, and saved Bluetooth devices.
  */
 @Composable
 fun AccessibleActionScreen(
@@ -80,6 +85,11 @@ fun AccessibleActionScreen(
     onOpenHelp: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
+    savedDevices: List<SavedBluetoothDevice> = emptyList(),
+    lastActionLabel: String? = null,
+    onSavedDeviceClick: (SavedBluetoothDevice, Boolean) -> Unit = { _, _ -> },
+    onRemoveSavedDeviceClick: (SavedBluetoothDevice) -> Unit = {},
+    onAddBluetoothDeviceClick: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
 
@@ -100,14 +110,19 @@ fun AccessibleActionScreen(
 
         PrimaryActionsSection(
             environmentState = environmentState,
+            savedDevices = savedDevices,
             onPhoneSpeakerClick = onPhoneSpeakerClick,
             onHearingAidsClick = onHearingAidsClick,
+            onSavedDeviceClick = onSavedDeviceClick,
+            onRemoveSavedDeviceClick = onRemoveSavedDeviceClick,
+            onAddBluetoothDeviceClick = onAddBluetoothDeviceClick,
         )
 
         if (lastSwitchResult != null) {
             SwitchResultBanner(
                 result = lastSwitchResult,
                 target = lastActionTarget,
+                customTargetLabel = lastActionLabel,
             )
         }
 
@@ -306,8 +321,12 @@ private fun CallWarningBanner() {
 @Composable
 private fun PrimaryActionsSection(
     environmentState: AudioEnvironmentState,
+    savedDevices: List<SavedBluetoothDevice>,
     onPhoneSpeakerClick: () -> Unit,
     onHearingAidsClick: () -> Unit,
+    onSavedDeviceClick: (SavedBluetoothDevice, Boolean) -> Unit,
+    onRemoveSavedDeviceClick: (SavedBluetoothDevice) -> Unit,
+    onAddBluetoothDeviceClick: () -> Unit,
 ) {
     val tokens = AccessibleThemeTokens.colors
     val phoneSpeakerCd = stringResource(id = R.string.ui_action_phone_speaker_cd)
@@ -316,6 +335,7 @@ private fun PrimaryActionsSection(
     } else {
         stringResource(id = R.string.ui_action_hearing_aids_cd)
     }
+    val addBtDeviceCd = stringResource(id = R.string.ui_action_add_bt_device_cd)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -348,6 +368,97 @@ private fun PrimaryActionsSection(
             iconTintColor = tokens.onHearingAidsIconContainer,
             onClick = onHearingAidsClick,
         )
+
+        savedDevices.forEach { device ->
+            val isConnected = device.isLikelyConnected(environmentState.connectedBluetoothDevices)
+            val subtitle = if (isConnected) {
+                stringResource(id = R.string.ui_action_bt_device_connected_sub)
+            } else {
+                stringResource(id = R.string.ui_action_bt_device_saved_sub)
+            }
+            val deviceCd = if (isConnected) {
+                stringResource(id = R.string.ui_action_bt_device_connected_cd, device.name)
+            } else {
+                stringResource(id = R.string.ui_action_bt_device_cd, device.name)
+            }
+            val removeCd = stringResource(id = R.string.ui_action_remove_bt_device_cd, device.name)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PrimaryRouteButton(
+                    label = device.name,
+                    subtitle = subtitle,
+                    contentDescriptionText = deviceCd,
+                    icon = iconForDeviceKind(device.kind),
+                    containerColor = tokens.bluetoothDeviceFill,
+                    contentColor = tokens.onBluetoothDeviceFill,
+                    iconContainerColor = tokens.bluetoothDeviceIconContainer,
+                    iconTintColor = tokens.onBluetoothDeviceIconContainer,
+                    onClick = { onSavedDeviceClick(device, isConnected) },
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+                ) {
+                    IconButton(
+                        onClick = { onRemoveSavedDeviceClick(device) },
+                        modifier = Modifier
+                            .size(56.dp)
+                            .semantics {
+                                contentDescription = removeCd
+                                role = Role.Button
+                            },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = onAddBluetoothDeviceClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .semantics {
+                    contentDescription = addBtDeviceCd
+                    role = Role.Button
+                },
+            shape = RoundedCornerShape(28.dp),
+            border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = stringResource(id = R.string.ui_action_add_bt_device),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
     }
 }
 
@@ -362,10 +473,11 @@ private fun PrimaryRouteButton(
     iconContainerColor: Color,
     iconTintColor: Color,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Button(
         onClick = onClick,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 80.dp)
             .semantics {
@@ -419,12 +531,17 @@ private fun PrimaryRouteButton(
 private fun SwitchResultBanner(
     result: SwitchResult,
     target: AudioRouteTarget?,
+    customTargetLabel: String? = null,
 ) {
     val tokens = AccessibleThemeTokens.colors
-    val targetLabel = when (target) {
-        AudioRouteTarget.PHONE_SPEAKER -> stringResource(id = R.string.ui_result_target_phone_speaker)
-        AudioRouteTarget.HEARING_AIDS -> stringResource(id = R.string.ui_result_target_hearing_aids)
-        null -> null
+    val targetLabel = when {
+        !customTargetLabel.isNullOrBlank() ->
+            stringResource(id = R.string.ui_result_target_custom, customTargetLabel)
+        target == AudioRouteTarget.PHONE_SPEAKER ->
+            stringResource(id = R.string.ui_result_target_phone_speaker)
+        target == AudioRouteTarget.HEARING_AIDS ->
+            stringResource(id = R.string.ui_result_target_hearing_aids)
+        else -> null
     }
 
     val containerColor: Color

@@ -7,9 +7,11 @@ import dev.itsinmyears.audioshortcut.audio.AndroidOutputControlLauncher
 import dev.itsinmyears.audioshortcut.audio.AudioRouteCapabilityProbe
 import dev.itsinmyears.audioshortcut.audio.AudioRouteCoordinator
 import dev.itsinmyears.audioshortcut.audio.HearingDeviceStatus
+import dev.itsinmyears.audioshortcut.audio.SharedPreferencesSavedDeviceStore
 import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
 import dev.itsinmyears.audioshortcut.domain.AudioOutputController
 import dev.itsinmyears.audioshortcut.domain.DiagnosticReport
+import dev.itsinmyears.audioshortcut.domain.SavedDeviceStore
 import dev.itsinmyears.audioshortcut.domain.ShortcutPinningController
 import dev.itsinmyears.audioshortcut.shortcut.HomeShortcutManager
 import kotlinx.coroutines.flow.Flow
@@ -32,12 +34,19 @@ class AppContainer(
         fallbackContext = appContext,
     )
     val homeShortcutManager: HomeShortcutManager = HomeShortcutManager(appContext)
+    val savedDeviceRepository: SharedPreferencesSavedDeviceStore =
+        SharedPreferencesSavedDeviceStore(appContext)
 
     val audioOutputController: AudioOutputController
         get() = audioRouteCoordinator
 
     val shortcutPinningController: ShortcutPinningController
         get() = homeShortcutManager
+
+    val savedDeviceStore: SavedDeviceStore
+        get() = savedDeviceRepository
+
+    fun openBluetoothSettings(): Boolean = audioRouteCoordinator.openBluetoothSettings()
 
     fun observeEnvironmentState(): Flow<AudioEnvironmentState> =
         hearingDeviceStatus.observe()

@@ -2,6 +2,7 @@ package dev.itsinmyears.audioshortcut
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.compose.ui.test.assertIsDisplayed
@@ -9,7 +10,9 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import dev.itsinmyears.audioshortcut.audio.SharedPreferencesSavedDeviceStore
 import dev.itsinmyears.audioshortcut.domain.AppHost
 import dev.itsinmyears.audioshortcut.domain.AudioRouteTarget
 import dev.itsinmyears.audioshortcut.domain.HearingAidConnectionState
@@ -48,8 +51,10 @@ class AudioShortcutAppTest {
         assertNotNull(shortcutApp.container.outputControlLauncher)
         assertNotNull(shortcutApp.container.audioRouteCoordinator)
         assertNotNull(shortcutApp.container.homeShortcutManager)
+        assertNotNull(shortcutApp.container.savedDeviceRepository)
         assertSame(shortcutApp.container.audioRouteCoordinator, shortcutApp.audioOutputController)
         assertSame(shortcutApp.container.homeShortcutManager, shortcutApp.shortcutPinningController)
+        assertSame(shortcutApp.container.savedDeviceRepository, shortcutApp.savedDeviceStore)
 
         val state = shortcutApp.observeEnvironmentState().first()
         assertEquals(HearingAidConnectionState.DISCONNECTED, state.hearingAidState)
@@ -146,6 +151,43 @@ class AudioShortcutAppTest {
 
             composeTestRule.onNodeWithText("Phone Speaker").assertIsDisplayed()
             composeTestRule.onNodeWithText("Opened audio controls").assertIsDisplayed()
+        } finally {
+            runCatching { controller.pause().stop().destroy() }
+        }
+    }
+
+    @Test
+    fun mainActivity_addBluetoothSpeaker_persistsInSavedDevicesList() {
+        val app = ApplicationProvider.getApplicationContext<AudioShortcutApp>()
+        app.getSharedPreferences(SharedPreferencesSavedDeviceStore.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        try {
+            controller.visible()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithText("Add Bluetooth Device")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithText("Device name")
+                .performScrollTo()
+                .performTextInput("Living Room Speaker")
+            composeTestRule.onNodeWithText("Save Device")
+                .performScrollTo()
+                .performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithText("Living Room Speaker")
+                .performScrollTo()
+                .assertIsDisplayed()
+            assertEquals(1, app.savedDeviceStore.getDevices().size)
+            assertEquals("Living Room Speaker", app.savedDeviceStore.getDevices().first().name)
         } finally {
             runCatching { controller.pause().stop().destroy() }
         }

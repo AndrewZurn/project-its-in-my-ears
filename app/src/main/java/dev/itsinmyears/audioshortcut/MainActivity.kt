@@ -29,11 +29,15 @@ import dev.itsinmyears.audioshortcut.domain.AudioRouteTarget
 import dev.itsinmyears.audioshortcut.domain.DiagnosticReport
 import dev.itsinmyears.audioshortcut.domain.OutputSwitcherTier
 import dev.itsinmyears.audioshortcut.domain.PinShortcutOutcome
+import dev.itsinmyears.audioshortcut.domain.SaveDeviceResult
+import dev.itsinmyears.audioshortcut.domain.SavedBluetoothDevice
 import dev.itsinmyears.audioshortcut.domain.ShortcutPinningController
 import dev.itsinmyears.audioshortcut.domain.SwitchResult
 import dev.itsinmyears.audioshortcut.ui.AccessibleActionScreen
+import dev.itsinmyears.audioshortcut.ui.AddBluetoothDeviceDialog
 import dev.itsinmyears.audioshortcut.ui.DiagnosticsSheet
 import dev.itsinmyears.audioshortcut.ui.HelpScreen
+import dev.itsinmyears.audioshortcut.ui.RemoveBluetoothDeviceDialog
 import dev.itsinmyears.audioshortcut.ui.theme.AccessibleTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -66,17 +70,32 @@ private fun AudioOutputAppContent(appHost: AppHost) {
     val environmentState by remember(appHost) {
         appHost.observeEnvironmentState()
     }.collectAsStateWithLifecycle(initialValue = AudioEnvironmentState())
+    val savedDevices by remember(appHost) {
+        appHost.savedDeviceStore.observeDevices()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var currentScreen by rememberSaveable { mutableStateOf(Screen.MAIN) }
     var lastSwitchResult by remember { mutableStateOf<SwitchResult?>(null) }
     var lastActionTarget by remember { mutableStateOf<AudioRouteTarget?>(null) }
+    var lastActionLabel by remember { mutableStateOf<String?>(null) }
     var isSwitching by remember { mutableStateOf(false) }
+    var showAddDeviceDialog by remember { mutableStateOf(false) }
+    var addDeviceError by remember { mutableStateOf<String?>(null) }
+    var devicePendingRemoval by remember { mutableStateOf<SavedBluetoothDevice?>(null) }
     var pinningSupported by remember(appHost) {
         mutableStateOf(appHost.shortcutPinningController.isPinningSupported())
     }
     var pinStatusMessage by remember { mutableStateOf<String?>(null) }
     var diagnosticReport by remember(appHost) {
         mutableStateOf(appHost.buildDiagnosticReport())
+    }
+    val connectedSuggestions = remember(environmentState.connectedBluetoothDevices, savedDevices) {
+        environmentState.connectedBluetoothDevices.filter { detected ->
+            savedDevices.none { saved ->
+                saved.name.equals(detected.name, ignoreCase = true) ||
+                    saved.matchProductName?.equals(detected.name, ignoreCase = true) == true
+            }
+        }
     }
 
     BackHandler(enabled = currentScreen != Screen.MAIN) {
@@ -96,6 +115,8 @@ private fun AudioOutputAppContent(appHost: AppHost) {
                     environmentState = environmentState,
                     lastSwitchResult = lastSwitchResult,
                     lastActionTarget = lastActionTarget,
+                    lastActionLabel = lastActionLabel,
+                    savedDevices = savedDevices,
                     pinningSupported = pinningSupported,
                     pinStatusMessage = pinStatusMessage,
                     onPhoneSpeakerClick = {
@@ -104,6 +125,7 @@ private fun AudioOutputAppContent(appHost: AppHost) {
                                 isSwitching = true
                                 try {
                                     lastActionTarget = AudioRouteTarget.PHONE_SPEAKER
+                                    lastActionLabel = null
                                     lastSwitchResult = appHost.audioOutputController.switchToPhoneSpeaker()
                                 } finally {
                                     isSwitching = false
@@ -117,12 +139,37 @@ private fun AudioOutputAppContent(appHost: AppHost) {
                                 isSwitching = true
                                 try {
                                     lastActionTarget = AudioRouteTarget.HEARING_AIDS
+                                    lastActionLabel = null
                                     lastSwitchResult = appHost.audioOutputController.switchToHearingAids()
                                 } finally {
                                     isSwitching = false
                                 }
                             }
                         }
+                    },
+                    onSavedDeviceClick = { device, isLikelyConnected ->
+                        if (!isSwitching) {
+                            scope.launch {
+                                isSwitching = true
+                                try {
+                                    lastActionTarget = null
+                                    lastActionLabel = device.name
+                                    lastSwitchResult = appHost.audioOutputController.switchToBluetoothDevice(
+                                        deviceName = device.name,
+                                        isLikelyConnected = isLikelyConnected,
+                                    )
+                                } finally {
+                                    isSwitching = false
+                                }
+                            }
+                        }
+                    },
+                    onRemoveSavedDeviceClick = { device ->
+                        devicePendingRemoval = device
+                    },
+                    onAddBluetoothDeviceClick = {
+                        addDeviceError = null
+                        showAddDeviceDialog = true
                     },
                     onPinPhoneSpeaker = {
                         val outcome = appHost.shortcutPinningController.requestPinPhoneSpeaker()
@@ -165,6 +212,73 @@ private fun AudioOutputAppContent(appHost: AppHost) {
                 )
             }
         }
+    }
+
+    if (showAddDeviceDialog) {
+        AddBluetoothDeviceDialog(
+            connectedSuggestions = connectedSuggestions,
+            errorMessage = addDeviceError,
+            onQuickAddConnected = { detected ->
+                when (
+                    appHost.savedDeviceStore.addDevice(
+                        name = detected.name,
+                        kind = detected.suggestedKind,
+                        matchProductName = detected.name,
+                    )
+                ) {
+                    is SaveDeviceResult.Saved -> {
+                        addDeviceError = null
+                        showAddDeviceDialog = false
+                    }
+                    SaveDeviceResult.Duplicate -> {
+                        addDeviceError = context.getString(R.string.ui_add_bt_error_duplicate)
+                    }
+                    SaveDeviceResult.InvalidName -> {
+                        addDeviceError = context.getString(R.string.ui_add_bt_error_invalid_name)
+                    }
+                }
+            },
+            onSaveManual = { name, kind ->
+                when (appHost.savedDeviceStore.addDevice(name = name, kind = kind)) {
+                    is SaveDeviceResult.Saved -> {
+                        addDeviceError = null
+                        showAddDeviceDialog = false
+                    }
+                    SaveDeviceResult.Duplicate -> {
+                        addDeviceError = context.getString(R.string.ui_add_bt_error_duplicate)
+                    }
+                    SaveDeviceResult.InvalidName -> {
+                        addDeviceError = context.getString(R.string.ui_add_bt_error_invalid_name)
+                    }
+                }
+            },
+            onOpenBluetoothSettings = {
+                if (!appHost.openBluetoothSettings()) {
+                    addDeviceError = context.getString(R.string.ui_add_bt_error_open_settings)
+                }
+            },
+            onClearError = { addDeviceError = null },
+            onDismiss = {
+                addDeviceError = null
+                showAddDeviceDialog = false
+            },
+        )
+    }
+
+    val pendingRemoval = devicePendingRemoval
+    if (pendingRemoval != null) {
+        RemoveBluetoothDeviceDialog(
+            device = pendingRemoval,
+            onConfirmRemove = {
+                appHost.savedDeviceStore.removeDevice(pendingRemoval.id)
+                if (lastActionLabel == pendingRemoval.name) {
+                    lastActionLabel = null
+                    lastSwitchResult = null
+                }
+                devicePendingRemoval = null
+            },
+            onDismiss = { devicePendingRemoval = null },
+        )
     }
 }
 

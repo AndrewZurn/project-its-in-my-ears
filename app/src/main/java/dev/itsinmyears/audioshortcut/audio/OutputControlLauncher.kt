@@ -7,12 +7,14 @@ import android.content.Intent
 import android.media.AudioManager
 import android.media.MediaRouter2
 import android.os.Build
+import android.provider.Settings
 
 /** Launches documented system audio-output UI controls for user-assisted switching. */
 interface OutputControlLauncher {
     fun tryShowSystemOutputSwitcher(activity: Activity): Boolean
     fun tryShowVolumePanel(): Boolean
     fun tryOpenAudioSettings(context: Context): String?
+    fun tryOpenBluetoothSettings(context: Context): Boolean = false
 }
 
 /**
@@ -66,6 +68,24 @@ class AndroidOutputControlLauncher(
             null
         } catch (_: SecurityException) {
             null
+        }
+    }
+
+    override fun tryOpenBluetoothSettings(context: Context): Boolean {
+        val bluetoothIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+        if (capabilityProbe.resolvableSettingsActions().none { it == Settings.ACTION_BLUETOOTH_SETTINGS }) {
+            return false
+        }
+        if (context !is Activity) {
+            bluetoothIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(bluetoothIntent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
         }
     }
 }

@@ -319,6 +319,69 @@ class AudioRouteCoordinatorTest {
         assertFalse(androidLauncher.tryShowSystemOutputSwitcher(foregroundActivity))
     }
 
+    @Test
+    fun `switchToBluetoothDevice opens controls with device name and disconnected hint when offline`() = runTest {
+        val launcher = FakeOutputControlLauncher(systemSwitcherResult = true)
+        val coordinator = createCoordinator(
+            state = AudioEnvironmentState(
+                hearingAidState = HearingAidConnectionState.DISCONNECTED,
+                isMediaLikelyActive = true,
+                hasBuiltInSpeaker = true,
+            ),
+            launcher = launcher,
+            activityProvider = { foregroundActivity },
+        )
+
+        val offlineResult = coordinator.switchToBluetoothDevice(
+            deviceName = "Kitchen Speaker",
+            isLikelyConnected = false,
+        ) as SwitchResult.NeedsUserAction
+        assertEquals(OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER, offlineResult.tierUsed)
+        assertTrue(offlineResult.instruction.contains("Kitchen Speaker"))
+        assertTrue(offlineResult.instruction.contains("turned on and paired"))
+
+        val onlineResult = coordinator.switchToBluetoothDevice(
+            deviceName = "JBL Flip 6",
+            isLikelyConnected = true,
+        ) as SwitchResult.NeedsUserAction
+        assertTrue(onlineResult.instruction.contains("JBL Flip 6"))
+        assertFalse(onlineResult.instruction.contains("turned on and paired"))
+    }
+
+    @Test
+    fun `switchToBluetoothDevice is blocked during active phone call`() = runTest {
+        val launcher = FakeOutputControlLauncher(systemSwitcherResult = true)
+        val coordinator = createCoordinator(
+            state = AudioEnvironmentState(isPhoneCallActive = true),
+            launcher = launcher,
+            activityProvider = { foregroundActivity },
+        )
+
+        val result = coordinator.switchToBluetoothDevice("Kitchen Speaker", isLikelyConnected = true)
+        assertTrue(result is SwitchResult.Unavailable)
+        assertEquals(0, launcher.totalLaunchAttempts())
+    }
+
+    @Test
+    fun `openBluetoothSettings delegates to launcher with foreground activity or fallback context`() {
+        val launcher = FakeOutputControlLauncher(bluetoothSettingsResult = true)
+        val withActivity = createCoordinator(
+            state = AudioEnvironmentState(),
+            launcher = launcher,
+            activityProvider = { foregroundActivity },
+        )
+        assertTrue(withActivity.openBluetoothSettings())
+        assertSame(foregroundActivity, launcher.lastBluetoothSettingsContext)
+
+        val withoutActivity = createCoordinator(
+            state = AudioEnvironmentState(),
+            launcher = launcher,
+            activityProvider = { null },
+        )
+        assertTrue(withoutActivity.openBluetoothSettings())
+        assertSame(appContext, launcher.lastBluetoothSettingsContext)
+    }
+
     private fun createCoordinator(
         state: AudioEnvironmentState,
         launcher: OutputControlLauncher,
@@ -350,11 +413,14 @@ class AudioRouteCoordinatorTest {
         private val systemSwitcherException: Throwable? = null,
         private val volumePanelResult: Boolean = false,
         private val settingsResult: String? = null,
+        private val bluetoothSettingsResult: Boolean = false,
     ) : OutputControlLauncher {
         var systemSwitcherCalls = 0
         var volumePanelCalls = 0
         var settingsCalls = 0
+        var bluetoothSettingsCalls = 0
         var lastSettingsContext: Context? = null
+        var lastBluetoothSettingsContext: Context? = null
 
         override fun tryShowSystemOutputSwitcher(activity: Activity): Boolean {
             systemSwitcherCalls++
@@ -373,6 +439,14 @@ class AudioRouteCoordinatorTest {
             return settingsResult
         }
 
-        fun totalLaunchAttempts(): Int = systemSwitcherCalls + volumePanelCalls + settingsCalls
+        override fun tryOpenBluetoothSettings(context: Context): Boolean {
+            bluetoothSettingsCalls++
+            lastBluetoothSettingsContext = context
+            return bluetoothSettingsResult
+        }
+
+        fun totalLaunchAttempts(): Int =
+            systemSwitcherCalls + volumePanelCalls + settingsCalls + bluetoothSettingsCalls
     }
+
 }

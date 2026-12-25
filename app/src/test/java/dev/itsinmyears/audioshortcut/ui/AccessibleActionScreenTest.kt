@@ -13,17 +13,22 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
 import dev.itsinmyears.audioshortcut.domain.AudioRouteTarget
+import dev.itsinmyears.audioshortcut.domain.DetectedBluetoothDevice
 import dev.itsinmyears.audioshortcut.domain.DiagnosticReport
 import dev.itsinmyears.audioshortcut.domain.HearingAidConnectionState
 import dev.itsinmyears.audioshortcut.domain.OutputSwitcherTier
+import dev.itsinmyears.audioshortcut.domain.SavedBluetoothDevice
+import dev.itsinmyears.audioshortcut.domain.SavedDeviceKind
 import dev.itsinmyears.audioshortcut.domain.SwitchResult
 import dev.itsinmyears.audioshortcut.ui.theme.AccessibleTheme
 import org.junit.Assert.assertEquals
@@ -494,4 +499,126 @@ class AccessibleActionScreenTest {
         assertEquals(1, backClicks)
         assertEquals(1, refreshClicks)
     }
+
+    @Test
+    fun savedBluetoothDevices_renderWithStatusActionsAndAddButton() {
+        val kitchenSpeaker = SavedBluetoothDevice(
+            id = "bt-1",
+            name = "Kitchen Speaker",
+            kind = SavedDeviceKind.SPEAKER,
+            matchProductName = "JBL Flip 6",
+        )
+        val garageSpeaker = SavedBluetoothDevice(
+            id = "bt-2",
+            name = "Garage Speaker",
+            kind = SavedDeviceKind.SPEAKER,
+        )
+        var clickedDevice: Pair<SavedBluetoothDevice, Boolean>? = null
+        var removedDevice: SavedBluetoothDevice? = null
+        var addClicks = 0
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(
+                        connectedBluetoothDevices = listOf(
+                            DetectedBluetoothDevice(name = "JBL Flip 6", suggestedKind = SavedDeviceKind.OTHER_BLUETOOTH),
+                        ),
+                    ),
+                    lastSwitchResult = SwitchResult.NeedsUserAction(
+                        instruction = "Select \"Kitchen Speaker\" in audio controls.",
+                    ),
+                    lastActionTarget = null,
+                    lastActionLabel = "Kitchen Speaker",
+                    savedDevices = listOf(kitchenSpeaker, garageSpeaker),
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    onPhoneSpeakerClick = {},
+                    onHearingAidsClick = {},
+                    onSavedDeviceClick = { device, isConnected -> clickedDevice = device to isConnected },
+                    onRemoveSavedDeviceClick = { removedDevice = it },
+                    onAddBluetoothDeviceClick = { addClicks++ },
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Kitchen Speaker")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+        assertEquals(kitchenSpeaker to true, clickedDevice)
+
+        composeTestRule.onNodeWithText("Connected — play media on this device")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Requested output: Kitchen Speaker")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Garage Speaker")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Remove Garage Speaker from your saved devices")
+            .performScrollTo()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+        assertEquals(garageSpeaker, removedDevice)
+
+        composeTestRule.onNodeWithText("Add Bluetooth Device")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+        assertEquals(1, addClicks)
+    }
+
+    @Test
+    fun addBluetoothDeviceDialog_supportsQuickAddManualSaveAndBluetoothSettings() {
+        val detected = DetectedBluetoothDevice(name = "Bose SoundLink", suggestedKind = SavedDeviceKind.SPEAKER)
+        var quickAdded: DetectedBluetoothDevice? = null
+        var manualSaved: Pair<String, SavedDeviceKind>? = null
+        var openSettingsClicks = 0
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AddBluetoothDeviceDialog(
+                    connectedSuggestions = listOf(detected),
+                    errorMessage = null,
+                    onQuickAddConnected = { quickAdded = it },
+                    onSaveManual = { name, kind -> manualSaved = name to kind },
+                    onOpenBluetoothSettings = { openSettingsClicks++ },
+                    onClearError = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Bose SoundLink")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(detected, quickAdded)
+
+        composeTestRule.onNodeWithText("Device name")
+            .performScrollTo()
+            .performTextInput("Patio Speaker")
+        composeTestRule.onNodeWithText("Headphones")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithText("Save Device")
+            .performScrollTo()
+            .performClick()
+        assertEquals("Patio Speaker" to SavedDeviceKind.HEADPHONES, manualSaved)
+
+        composeTestRule.onNodeWithText("Open Bluetooth Settings")
+            .performScrollTo()
+            .performClick()
+        assertEquals(1, openSettingsClicks)
+    }
+
 }

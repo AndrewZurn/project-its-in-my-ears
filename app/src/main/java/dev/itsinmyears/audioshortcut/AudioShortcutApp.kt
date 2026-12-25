@@ -7,6 +7,7 @@ import dev.itsinmyears.audioshortcut.domain.AppHost
 import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
 import dev.itsinmyears.audioshortcut.domain.AudioOutputController
 import dev.itsinmyears.audioshortcut.domain.DiagnosticReport
+import dev.itsinmyears.audioshortcut.domain.SavedDeviceStore
 import dev.itsinmyears.audioshortcut.domain.ShortcutPinningController
 import kotlinx.coroutines.flow.Flow
 import java.lang.ref.WeakReference
@@ -60,11 +61,17 @@ class AudioShortcutApp : Application(), AppHost {
     override val shortcutPinningController: ShortcutPinningController
         get() = container.shortcutPinningController
 
+    override val savedDeviceStore: SavedDeviceStore
+        get() = container.savedDeviceStore
+
     override fun observeEnvironmentState(): Flow<AudioEnvironmentState> =
         container.observeEnvironmentState()
 
     override fun buildDiagnosticReport(): DiagnosticReport =
         container.buildDiagnosticReport()
+
+    override fun openBluetoothSettings(): Boolean =
+        container.openBluetoothSettings()
 
     internal fun currentForegroundActivity(): Activity? =
         currentForegroundActivityRef?.get()?.takeUnless { it.isFinishing || it.isDestroyed }

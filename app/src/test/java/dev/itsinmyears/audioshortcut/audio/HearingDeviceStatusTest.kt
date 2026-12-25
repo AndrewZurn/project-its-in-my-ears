@@ -217,4 +217,29 @@ class HearingDeviceStatusTest {
 
         assertEquals(2, emissions.size)
     }
+
+    @Test
+    fun `mapDeviceSnapshot extracts unique connected Bluetooth audio devices`() {
+        val state = mapDeviceSnapshot(
+            devices = listOf(
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "Pixel Speaker"),
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_HEARING_AID, "Phonak Lumity"),
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "JBL Flip 6"),
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, "jbl flip 6"),
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BLE_SPEAKER, "Kitchen LE Speaker"),
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BLE_HEADSET, "AirPods Pro"),
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "   "),
+            ),
+            audioMode = AudioManager.MODE_NORMAL,
+            isMusicActive = false,
+            activePlaybackCount = 0,
+            bestAvailableTier = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+            sdkInt = 35,
+        )
+
+        assertEquals(3, state.connectedBluetoothDevices.size)
+        assertEquals("JBL Flip 6", state.connectedBluetoothDevices[0].name)
+        assertEquals("Kitchen LE Speaker", state.connectedBluetoothDevices[1].name)
+        assertEquals("AirPods Pro", state.connectedBluetoothDevices[2].name)
+    }
 }
