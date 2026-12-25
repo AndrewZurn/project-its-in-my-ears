@@ -122,6 +122,14 @@ interface AudioOutputController {
         openedControlLabel = "Opened audio controls",
         tierUsed = OutputSwitcherTier.MANUAL_INSTRUCTIONS_ONLY,
     )
+    suspend fun switchToBluetoothDevice(
+        deviceName: String,
+        isLikelyConnected: Boolean,
+        matchProductName: String?,
+    ): SwitchResult = switchToBluetoothDevice(
+        deviceName = deviceName,
+        isLikelyConnected = isLikelyConnected,
+    )
 }
 
 /** Outcome of a route switch attempt, distinguishing verified switches from assisted prompts. */

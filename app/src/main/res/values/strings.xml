@@ -19,6 +19,8 @@
     <!-- Primary actions -->
     <string name="ui_actions_section_title">Choose Media Output</string>
     <string name="ui_action_phone_speaker">Phone Speaker</string>
+    <string name="ui_action_currently_active">Currently active</string>
+    <string name="ui_action_currently_active_cd">%1$s. Currently active audio output.</string>
     <string name="ui_action_phone_speaker_sub">Play music or video on this phone</string>
     <string name="ui_action_phone_speaker_cd">Phone Speaker. Open audio controls to play media on your phone speaker.</string>
     <string name="ui_action_hearing_aids">Hearing Aids</string>
@@ -64,6 +66,22 @@
     <string name="ui_result_target_phone_speaker">Requested output: Phone Speaker</string>
     <string name="ui_result_target_hearing_aids">Requested output: Hearing Aids</string>
     <string name="ui_result_target_custom">Requested output: %1$s</string>
+
+    <!-- Optional one-tap auto-switch accessibility service -->
+    <string name="accessibility_service_label">Audio Output One-Tap Switch</string>
+    <string name="accessibility_service_description">Only taps your chosen audio output device and Done inside Android\'s Output Switcher immediately after you press a button in Audio Output. Does not monitor other apps or store any screen content.</string>
+    <string name="ui_autoswitch_section_title">One-Tap Auto-Switch</string>
+    <string name="ui_autoswitch_status_on">One-tap auto-switch is ON</string>
+    <string name="ui_autoswitch_status_off">One-tap auto-switch is OFF (optional)</string>
+    <string name="ui_autoswitch_body_on">Tapping Phone Speaker, Hearing Aids, or a saved device will automatically pick it in Android\'s audio popup and close it for you.</string>
+    <string name="ui_autoswitch_body_off">Turn on \"Audio Output One-Tap Switch\" in Accessibility settings so tapping a big button automatically selects your output and closes Android\'s popup.</string>
+    <string name="ui_autoswitch_restricted_hint">If the toggle is greyed out (sideloaded app on Android 13+): tap Open App Info below, tap the 3-dot menu (⋮) in the top right, choose \"Allow restricted settings\", then return to Accessibility settings.</string>
+    <string name="ui_autoswitch_btn_open_accessibility">Open Accessibility Settings</string>
+    <string name="ui_autoswitch_btn_open_accessibility_cd">Open Android Accessibility settings to turn on one-tap audio switching.</string>
+    <string name="ui_autoswitch_btn_open_app_info">Open App Info</string>
+    <string name="ui_autoswitch_btn_open_app_info_cd">Open Audio Output App Info to allow restricted settings.</string>
+    <string name="ui_autoswitch_btn_manage">Manage in Accessibility Settings</string>
+    <string name="ui_autoswitch_settings_error">Could not open that settings screen on this phone.</string>
 
     <!-- Home-screen shortcuts -->
     <string name="ui_shortcuts_section_title">Add to Home Screen</string>

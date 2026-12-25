@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.itsinmyears.audioshortcut.R
+import dev.itsinmyears.audioshortcut.audio.ActiveOutputState
+import dev.itsinmyears.audioshortcut.audio.AutoSwitchTargetKind
 import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
 import dev.itsinmyears.audioshortcut.domain.AudioRouteTarget
 import dev.itsinmyears.audioshortcut.domain.HearingAidConnectionState
@@ -101,6 +104,11 @@ fun AccessibleActionScreen(
     onSavedDeviceClick: (SavedBluetoothDevice, Boolean) -> Unit = { _, _ -> },
     onRemoveSavedDeviceClick: (SavedBluetoothDevice) -> Unit = {},
     onAddBluetoothDeviceClick: () -> Unit = {},
+    autoSwitchEnabled: Boolean = false,
+    autoSwitchStatusMessage: String? = null,
+    activeOutput: ActiveOutputState? = null,
+    onOpenAccessibilitySettings: () -> Unit = {},
+    onOpenAppInfoSettings: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
 
@@ -122,6 +130,7 @@ fun AccessibleActionScreen(
         PrimaryActionsSection(
             environmentState = environmentState,
             savedDevices = savedDevices,
+            activeOutput = activeOutput,
             onPhoneSpeakerClick = onPhoneSpeakerClick,
             onHearingAidsClick = onHearingAidsClick,
             onSavedDeviceClick = onSavedDeviceClick,
@@ -136,6 +145,13 @@ fun AccessibleActionScreen(
                 customTargetLabel = lastActionLabel,
             )
         }
+
+        OneTapAutoSwitchCard(
+            autoSwitchEnabled = autoSwitchEnabled,
+            statusMessage = autoSwitchStatusMessage,
+            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+            onOpenAppInfoSettings = onOpenAppInfoSettings,
+        )
 
         AddToHomeScreenCard(
             pinningSupported = pinningSupported,
@@ -333,6 +349,7 @@ private fun CallWarningBanner() {
 private fun PrimaryActionsSection(
     environmentState: AudioEnvironmentState,
     savedDevices: List<SavedBluetoothDevice>,
+    activeOutput: ActiveOutputState?,
     onPhoneSpeakerClick: () -> Unit,
     onHearingAidsClick: () -> Unit,
     onSavedDeviceClick: (SavedBluetoothDevice, Boolean) -> Unit,
@@ -340,11 +357,22 @@ private fun PrimaryActionsSection(
     onAddBluetoothDeviceClick: () -> Unit,
 ) {
     val tokens = AccessibleThemeTokens.colors
-    val phoneSpeakerCd = stringResource(id = R.string.ui_action_phone_speaker_cd)
-    val hearingAidsCd = if (environmentState.hearingAidState == HearingAidConnectionState.DISCONNECTED) {
-        stringResource(id = R.string.ui_action_hearing_aids_disconnected_cd)
+    val phoneSpeakerActive = activeOutput?.kind == AutoSwitchTargetKind.PHONE_SPEAKER
+    val hearingAidsActive = activeOutput?.kind == AutoSwitchTargetKind.HEARING_AIDS
+    val currentlyActiveSub = stringResource(id = R.string.ui_action_currently_active)
+    val phoneSpeakerLabel = stringResource(id = R.string.ui_action_phone_speaker)
+    val hearingAidsLabel = stringResource(id = R.string.ui_action_hearing_aids)
+
+    val phoneSpeakerCd = if (phoneSpeakerActive) {
+        stringResource(id = R.string.ui_action_currently_active_cd, phoneSpeakerLabel)
     } else {
-        stringResource(id = R.string.ui_action_hearing_aids_cd)
+        stringResource(id = R.string.ui_action_phone_speaker_cd)
+    }
+    val hearingAidsCd = when {
+        hearingAidsActive -> stringResource(id = R.string.ui_action_currently_active_cd, hearingAidsLabel)
+        environmentState.hearingAidState == HearingAidConnectionState.DISCONNECTED ->
+            stringResource(id = R.string.ui_action_hearing_aids_disconnected_cd)
+        else -> stringResource(id = R.string.ui_action_hearing_aids_cd)
     }
     val addBtDeviceCd = stringResource(id = R.string.ui_action_add_bt_device_cd)
 
@@ -357,41 +385,52 @@ private fun PrimaryActionsSection(
         )
 
         PrimaryRouteButton(
-            label = stringResource(id = R.string.ui_action_phone_speaker),
-            subtitle = stringResource(id = R.string.ui_action_phone_speaker_sub),
+            label = phoneSpeakerLabel,
+            subtitle = if (phoneSpeakerActive) {
+                currentlyActiveSub
+            } else {
+                stringResource(id = R.string.ui_action_phone_speaker_sub)
+            },
             contentDescriptionText = phoneSpeakerCd,
             icon = Icons.AutoMirrored.Rounded.VolumeUp,
             containerColor = tokens.phoneSpeakerFill,
             contentColor = tokens.onPhoneSpeakerFill,
             iconContainerColor = tokens.phoneSpeakerIconContainer,
             iconTintColor = tokens.onPhoneSpeakerIconContainer,
+            isActive = phoneSpeakerActive,
             onClick = onPhoneSpeakerClick,
         )
 
         PrimaryRouteButton(
-            label = stringResource(id = R.string.ui_action_hearing_aids),
-            subtitle = stringResource(id = R.string.ui_action_hearing_aids_sub),
+            label = hearingAidsLabel,
+            subtitle = if (hearingAidsActive) {
+                currentlyActiveSub
+            } else {
+                stringResource(id = R.string.ui_action_hearing_aids_sub)
+            },
             contentDescriptionText = hearingAidsCd,
             icon = Icons.Rounded.Hearing,
             containerColor = tokens.hearingAidsFill,
             contentColor = tokens.onHearingAidsFill,
             iconContainerColor = tokens.hearingAidsIconContainer,
             iconTintColor = tokens.onHearingAidsIconContainer,
+            isActive = hearingAidsActive,
             onClick = onHearingAidsClick,
         )
 
         savedDevices.forEach { device ->
             key(device.id) {
-                val isConnected = device.isLikelyConnected(environmentState.connectedBluetoothDevices)
-                val subtitle = if (isConnected) {
-                    stringResource(id = R.string.ui_action_bt_device_connected_sub)
-                } else {
-                    stringResource(id = R.string.ui_action_bt_device_saved_sub)
+                val isActive = activeOutput?.matchesSavedDevice(device) == true
+                val isConnected = isActive || device.isLikelyConnected(environmentState.connectedBluetoothDevices)
+                val subtitle = when {
+                    isActive -> currentlyActiveSub
+                    isConnected -> stringResource(id = R.string.ui_action_bt_device_connected_sub)
+                    else -> stringResource(id = R.string.ui_action_bt_device_saved_sub)
                 }
-                val deviceCd = if (isConnected) {
-                    stringResource(id = R.string.ui_action_bt_device_connected_cd, device.name)
-                } else {
-                    stringResource(id = R.string.ui_action_bt_device_cd, device.name)
+                val deviceCd = when {
+                    isActive -> stringResource(id = R.string.ui_action_currently_active_cd, device.name)
+                    isConnected -> stringResource(id = R.string.ui_action_bt_device_connected_cd, device.name)
+                    else -> stringResource(id = R.string.ui_action_bt_device_cd, device.name)
                 }
                 val removeCd = stringResource(id = R.string.ui_action_remove_bt_device_cd, device.name)
 
@@ -401,6 +440,7 @@ private fun PrimaryActionsSection(
                     contentDescriptionText = deviceCd,
                     removeActionLabel = removeCd,
                     icon = iconForDeviceKind(device.kind),
+                    isActive = isActive,
                     onClick = { onSavedDeviceClick(device, isConnected) },
                     onRequestRemove = { onRemoveSavedDeviceClick(device) },
                 )
@@ -461,6 +501,7 @@ private fun SwipeToRemoveDeviceItem(
     contentDescriptionText: String,
     removeActionLabel: String,
     icon: ImageVector,
+    isActive: Boolean = false,
     onClick: () -> Unit,
     onRequestRemove: () -> Unit,
 ) {
@@ -533,6 +574,7 @@ private fun SwipeToRemoveDeviceItem(
                 contentColor = tokens.onBluetoothDeviceFill,
                 iconContainerColor = tokens.bluetoothDeviceIconContainer,
                 iconTintColor = tokens.onBluetoothDeviceIconContainer,
+                isActive = isActive,
                 onClick = onClick,
                 modifier = Modifier.semantics {
                     customActions = listOf(
@@ -559,9 +601,12 @@ private fun PrimaryRouteButton(
     iconTintColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isActive: Boolean = false,
 ) {
+    val tokens = AccessibleThemeTokens.colors
     Button(
         onClick = onClick,
+        enabled = !isActive,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 80.dp)
@@ -570,9 +615,12 @@ private fun PrimaryRouteButton(
                 role = Role.Button
             },
         shape = RoundedCornerShape(40.dp),
+        border = if (isActive) BorderStroke(2.5.dp, tokens.successBorder) else null,
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor,
+            disabledContainerColor = containerColor,
+            disabledContentColor = contentColor,
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
@@ -606,6 +654,15 @@ private fun PrimaryRouteButton(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (isActive) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = tokens.successBorder,
+                    modifier = Modifier.size(28.dp),
                 )
             }
         }
@@ -700,6 +757,186 @@ private fun SwitchResultBanner(
                     Text(
                         text = bodyText,
                         style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OneTapAutoSwitchCard(
+    autoSwitchEnabled: Boolean,
+    statusMessage: String?,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenAppInfoSettings: () -> Unit,
+) {
+    val tokens = AccessibleThemeTokens.colors
+    val openAccessibilityCd = stringResource(id = R.string.ui_autoswitch_btn_open_accessibility_cd)
+    val openAppInfoCd = stringResource(id = R.string.ui_autoswitch_btn_open_app_info_cd)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        border = BorderStroke(1.5.dp, tokens.cardBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(id = R.string.ui_autoswitch_section_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (autoSwitchEnabled) tokens.successContainer else tokens.infoContainer,
+                contentColor = if (autoSwitchEnabled) tokens.onSuccessContainer else tokens.onInfoContainer,
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    color = if (autoSwitchEnabled) tokens.successBorder else tokens.infoBorder,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = if (autoSwitchEnabled) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(
+                            id = if (autoSwitchEnabled) {
+                                R.string.ui_autoswitch_status_on
+                            } else {
+                                R.string.ui_autoswitch_status_off
+                            },
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(
+                    id = if (autoSwitchEnabled) {
+                        R.string.ui_autoswitch_body_on
+                    } else {
+                        R.string.ui_autoswitch_body_off
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            if (!autoSwitchEnabled) {
+                Text(
+                    text = stringResource(id = R.string.ui_autoswitch_restricted_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenAccessibilitySettings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .semantics {
+                        contentDescription = openAccessibilityCd
+                        role = Role.Button
+                    },
+                shape = RoundedCornerShape(28.dp),
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(
+                            id = if (autoSwitchEnabled) {
+                                R.string.ui_autoswitch_btn_manage
+                            } else {
+                                R.string.ui_autoswitch_btn_open_accessibility
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            if (!autoSwitchEnabled) {
+                OutlinedButton(
+                    onClick = onOpenAppInfoSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .semantics {
+                            contentDescription = openAppInfoCd
+                            role = Role.Button
+                        },
+                    shape = RoundedCornerShape(28.dp),
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = stringResource(id = R.string.ui_autoswitch_btn_open_app_info),
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            if (statusMessage != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    shape = RoundedCornerShape(12.dp),
+                    color = tokens.warningContainer,
+                    contentColor = tokens.onWarningContainer,
+                    border = BorderStroke(1.5.dp, tokens.warningBorder),
+                ) {
+                    Text(
+                        text = statusMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(12.dp),
                     )
                 }
             }

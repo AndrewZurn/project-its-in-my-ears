@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -629,4 +630,93 @@ class AccessibleActionScreenTest {
         assertEquals(1, openSettingsClicks)
     }
 
+    @Test
+    fun oneTapAutoSwitchCard_showsSetupButtonsWhenDisabled_andActiveStatusWhenEnabled() {
+        var openAccessibilityClicks = 0
+        var openAppInfoClicks = 0
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(),
+                    lastSwitchResult = null,
+                    lastActionTarget = null,
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    onPhoneSpeakerClick = {},
+                    onHearingAidsClick = {},
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                    autoSwitchEnabled = false,
+                    onOpenAccessibilitySettings = { openAccessibilityClicks++ },
+                    onOpenAppInfoSettings = { openAppInfoClicks++ },
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("One-tap auto-switch is OFF (optional)")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Open Accessibility Settings")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+        composeTestRule.onNodeWithText("Open App Info")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .performClick()
+
+        assertEquals(1, openAccessibilityClicks)
+        assertEquals(1, openAppInfoClicks)
+    }
+
+    @Test
+    fun activeOutputButton_displaysCurrentlyActive_isDisabled_andIgnoresClicks() {
+        var speakerClicks = 0
+        var boseClicks = 0
+        val boseDevice = SavedBluetoothDevice(id = "bose-1", name = "Bose Speaker")
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(
+                        hearingAidState = HearingAidConnectionState.CONNECTED_ASHA,
+                    ),
+                    lastSwitchResult = null,
+                    lastActionTarget = null,
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    savedDevices = listOf(boseDevice),
+                    activeOutput = dev.itsinmyears.audioshortcut.audio.ActiveOutputState(
+                        kind = dev.itsinmyears.audioshortcut.audio.AutoSwitchTargetKind.BLUETOOTH_DEVICE,
+                        label = "Bose Revolve II SoundLink",
+                    ),
+                    onPhoneSpeakerClick = { speakerClicks++ },
+                    onHearingAidsClick = {},
+                    onSavedDeviceClick = { _, _ -> boseClicks++ },
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Currently active")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bose Speaker")
+            .performScrollTo()
+            .assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Phone Speaker")
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(0, boseClicks)
+        assertEquals(1, speakerClicks)
+    }
 }

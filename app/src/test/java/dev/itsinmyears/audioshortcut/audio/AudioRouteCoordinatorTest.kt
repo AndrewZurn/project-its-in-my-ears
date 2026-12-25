@@ -382,6 +382,43 @@ class AudioRouteCoordinatorTest {
         assertSame(appContext, launcher.lastBluetoothSettingsContext)
     }
 
+    @Test
+    fun `enabled autoSwitchController is armed on tier 1 success and disarmed on tier 1 failure`() = runTest {
+        val autoSwitch = FakeAutoSwitchController(enabled = true)
+        val succeedingLauncher = FakeOutputControlLauncher(systemSwitcherResult = true)
+        val succeedingCoordinator = AudioRouteCoordinator(
+            environmentSource = object : EnvironmentStatusSource {
+                override fun snapshot(): AudioEnvironmentState = connectedAshaState(isMediaLikelyActive = true)
+                override fun observe(): Flow<AudioEnvironmentState> = flowOf(connectedAshaState(isMediaLikelyActive = true))
+            },
+            launcher = succeedingLauncher,
+            activityProvider = { foregroundActivity },
+            fallbackContext = appContext,
+            autoSwitchController = autoSwitch,
+        )
+
+        val result = succeedingCoordinator.switchToHearingAids() as SwitchResult.NeedsUserAction
+        assertEquals("Selecting audio output…", result.openedControlLabel)
+        assertEquals(listOf("hearing:Phonak"), autoSwitch.events)
+
+        autoSwitch.events.clear()
+        val failingLauncher = FakeOutputControlLauncher(systemSwitcherResult = false, volumePanelResult = true)
+        val failingCoordinator = AudioRouteCoordinator(
+            environmentSource = object : EnvironmentStatusSource {
+                override fun snapshot(): AudioEnvironmentState = connectedAshaState(isMediaLikelyActive = true)
+                override fun observe(): Flow<AudioEnvironmentState> = flowOf(connectedAshaState(isMediaLikelyActive = true))
+            },
+            launcher = failingLauncher,
+            activityProvider = { foregroundActivity },
+            fallbackContext = appContext,
+            autoSwitchController = autoSwitch,
+        )
+
+        val fallbackResult = failingCoordinator.switchToPhoneSpeaker() as SwitchResult.NeedsUserAction
+        assertEquals(OutputSwitcherTier.VOLUME_PANEL, fallbackResult.tierUsed)
+        assertEquals(listOf("speaker", "disarm"), autoSwitch.events)
+    }
+
     private fun createCoordinator(
         state: AudioEnvironmentState,
         launcher: OutputControlLauncher,
@@ -449,4 +486,22 @@ class AudioRouteCoordinatorTest {
             systemSwitcherCalls + volumePanelCalls + settingsCalls + bluetoothSettingsCalls
     }
 
+    private class FakeAutoSwitchController(
+        private val enabled: Boolean,
+    ) : AutoSwitchController {
+        val events = mutableListOf<String>()
+        override fun isAutoSwitchEnabled(): Boolean = enabled
+        override fun armForPhoneSpeaker() {
+            events.add("speaker")
+        }
+        override fun armForHearingAids(deviceName: String?) {
+            events.add("hearing:$deviceName")
+        }
+        override fun armForBluetoothDevice(deviceName: String, matchProductName: String?) {
+            events.add("bt:$deviceName")
+        }
+        override fun disarm() {
+            events.add("disarm")
+        }
+    }
 }

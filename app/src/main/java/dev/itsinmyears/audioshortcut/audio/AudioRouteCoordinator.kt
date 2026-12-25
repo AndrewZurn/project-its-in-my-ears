@@ -21,6 +21,7 @@ class AudioRouteCoordinator(
     private val launcher: OutputControlLauncher,
     private val activityProvider: () -> Activity?,
     private val fallbackContext: Context,
+    private val autoSwitchController: AutoSwitchController = NoOpAutoSwitchController,
 ) : AudioOutputController {
 
     override suspend fun switchToPhoneSpeaker(): SwitchResult =
@@ -32,10 +33,21 @@ class AudioRouteCoordinator(
     override suspend fun switchToBluetoothDevice(
         deviceName: String,
         isLikelyConnected: Boolean,
+    ): SwitchResult = switchToBluetoothDevice(
+        deviceName = deviceName,
+        isLikelyConnected = isLikelyConnected,
+        matchProductName = null,
+    )
+
+    override suspend fun switchToBluetoothDevice(
+        deviceName: String,
+        isLikelyConnected: Boolean,
+        matchProductName: String?,
     ): SwitchResult = requestSwitch(
         RouteTarget.BluetoothDevice(
             name = deviceName.trim().ifEmpty { "Bluetooth device" },
             isLikelyConnected = isLikelyConnected,
+            matchProductName = matchProductName?.trim()?.takeIf { it.isNotEmpty() },
         ),
     )
 
@@ -52,6 +64,7 @@ class AudioRouteCoordinator(
         data class BluetoothDevice(
             val name: String,
             val isLikelyConnected: Boolean,
+            val matchProductName: String? = null,
         ) : RouteTarget
     }
 
@@ -77,15 +90,23 @@ class AudioRouteCoordinator(
         }
 
         val foregroundActivity = activityProvider()
-        if (foregroundActivity != null &&
-            runLauncherStep(fallback = false) { launcher.tryShowSystemOutputSwitcher(foregroundActivity) }
-        ) {
-            return assistedResult(
-                target = target,
-                tier = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
-                openedControlLabel = LABEL_OPENED_CONTROLS,
-                state = state,
-            )
+        if (foregroundActivity != null) {
+            val autoSwitchArmed = armAutoSwitchIfEnabled(target = target, state = state)
+            val switcherOpened = runLauncherStep(fallback = false) {
+                launcher.tryShowSystemOutputSwitcher(foregroundActivity)
+            }
+            if (switcherOpened) {
+                return assistedResult(
+                    target = target,
+                    tier = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+                    openedControlLabel = if (autoSwitchArmed) LABEL_AUTO_SWITCHING else LABEL_OPENED_CONTROLS,
+                    state = state,
+                    autoSwitchArmed = autoSwitchArmed,
+                )
+            }
+            if (autoSwitchArmed) {
+                autoSwitchController.disarm()
+            }
         }
 
         if (runLauncherStep(fallback = false) { launcher.tryShowVolumePanel() }) {
@@ -119,18 +140,36 @@ class AudioRouteCoordinator(
         )
     }
 
+    private fun armAutoSwitchIfEnabled(
+        target: RouteTarget,
+        state: AudioEnvironmentState,
+    ): Boolean {
+        if (!autoSwitchController.isAutoSwitchEnabled()) return false
+        when (target) {
+            RouteTarget.PhoneSpeaker -> autoSwitchController.armForPhoneSpeaker()
+            RouteTarget.HearingAids -> autoSwitchController.armForHearingAids(state.hearingAidName)
+            is RouteTarget.BluetoothDevice -> autoSwitchController.armForBluetoothDevice(
+                deviceName = target.name,
+                matchProductName = target.matchProductName,
+            )
+        }
+        return true
+    }
+
     private fun assistedResult(
         target: RouteTarget,
         tier: OutputSwitcherTier,
         openedControlLabel: String,
         state: AudioEnvironmentState,
         settingsAction: String? = null,
+        autoSwitchArmed: Boolean = false,
     ): SwitchResult.NeedsUserAction = SwitchResult.NeedsUserAction(
         instruction = buildInstruction(
             target = target,
             tier = tier,
             state = state,
             settingsAction = settingsAction,
+            autoSwitchArmed = autoSwitchArmed,
         ),
         openedControlLabel = openedControlLabel,
         tierUsed = tier,
@@ -150,12 +189,20 @@ class AudioRouteCoordinator(
         tier: OutputSwitcherTier,
         state: AudioEnvironmentState,
         settingsAction: String? = null,
+        autoSwitchArmed: Boolean = false,
     ): String {
         val targetLabel = when (target) {
             RouteTarget.PhoneSpeaker -> "\"This phone\""
             RouteTarget.HearingAids ->
                 state.hearingAidName?.let { "your hearing aids ($it)" } ?: "your hearing aids"
             is RouteTarget.BluetoothDevice -> "\"${target.name}\""
+        }
+        if (autoSwitchArmed && tier == OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER) {
+            return if (state.isMediaLikelyActive) {
+                "Auto-selecting $targetLabel in Android audio controls."
+            } else {
+                "No active media found. Attempting to select $targetLabel in Android audio controls."
+            }
         }
         val disconnectedBluetoothHint = if (target is RouteTarget.BluetoothDevice && !target.isLikelyConnected) {
             " If it is not listed, make sure it is turned on and paired in Bluetooth settings."
@@ -212,6 +259,7 @@ class AudioRouteCoordinator(
 
     companion object {
         private const val LABEL_OPENED_CONTROLS = "Opened audio controls"
+        private const val LABEL_AUTO_SWITCHING = "Selecting audio output…"
         private const val LABEL_OPENED_SETTINGS = "Opened audio settings"
         private const val LABEL_MANUAL_STEPS = "Manual steps required"
     }

@@ -1,8 +1,12 @@
 package dev.itsinmyears.audioshortcut
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,7 +26,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.itsinmyears.audioshortcut.audio.ActiveOutputState
+import dev.itsinmyears.audioshortcut.audio.AutoSwitchCoordinator
+import dev.itsinmyears.audioshortcut.audio.OutputSwitcherAccessibilityService
 import dev.itsinmyears.audioshortcut.domain.AppHost
 import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
 import dev.itsinmyears.audioshortcut.domain.AudioOutputController
@@ -73,6 +84,20 @@ private fun AudioOutputAppContent(appHost: AppHost) {
     val savedDevices by remember(appHost) {
         appHost.savedDeviceStore.observeDevices()
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeOutputFlow = remember {
+        AutoSwitchCoordinator.activeCoordinator?.activeOutput ?: flowOf<ActiveOutputState?>(null)
+    }
+    val rawActiveOutput by activeOutputFlow.collectAsStateWithLifecycle(initialValue = null)
+    val activeOutput = remember(rawActiveOutput, environmentState.connectedBluetoothDevices) {
+        val current = rawActiveOutput
+        if (current?.kind == dev.itsinmyears.audioshortcut.audio.AutoSwitchTargetKind.BLUETOOTH_DEVICE &&
+            environmentState.connectedBluetoothDevices.isEmpty()
+        ) {
+            null
+        } else {
+            current
+        }
+    }
 
     var currentScreen by rememberSaveable { mutableStateOf(Screen.MAIN) }
     var lastSwitchResult by remember { mutableStateOf<SwitchResult?>(null) }
@@ -89,6 +114,24 @@ private fun AudioOutputAppContent(appHost: AppHost) {
     var diagnosticReport by remember(appHost) {
         mutableStateOf(appHost.buildDiagnosticReport())
     }
+    var autoSwitchEnabled by remember(context) {
+        mutableStateOf(OutputSwitcherAccessibilityService.isEnabled(context))
+    }
+    var autoSwitchStatusMessage by remember { mutableStateOf<String?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                autoSwitchEnabled = OutputSwitcherAccessibilityService.isEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val connectedSuggestions = remember(environmentState.connectedBluetoothDevices, savedDevices) {
         environmentState.connectedBluetoothDevices.filter { detected ->
             savedDevices.none { saved ->
@@ -157,6 +200,7 @@ private fun AudioOutputAppContent(appHost: AppHost) {
                                     lastSwitchResult = appHost.audioOutputController.switchToBluetoothDevice(
                                         deviceName = device.name,
                                         isLikelyConnected = isLikelyConnected,
+                                        matchProductName = device.matchProductName,
                                     )
                                 } finally {
                                     isSwitching = false
@@ -170,6 +214,32 @@ private fun AudioOutputAppContent(appHost: AppHost) {
                     onAddBluetoothDeviceClick = {
                         addDeviceError = null
                         showAddDeviceDialog = true
+                    },
+                    autoSwitchEnabled = autoSwitchEnabled,
+                    autoSwitchStatusMessage = autoSwitchStatusMessage,
+                    activeOutput = activeOutput,
+                    onOpenAccessibilitySettings = {
+                        val opened = openSettingsIntent(
+                            context = context,
+                            intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                        )
+                        autoSwitchStatusMessage = if (opened) {
+                            null
+                        } else {
+                            context.getString(R.string.ui_autoswitch_settings_error)
+                        }
+                    },
+                    onOpenAppInfoSettings = {
+                        val appInfoIntent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        )
+                        val opened = openSettingsIntent(context = context, intent = appInfoIntent)
+                        autoSwitchStatusMessage = if (opened) {
+                            null
+                        } else {
+                            context.getString(R.string.ui_autoswitch_settings_error)
+                        }
                     },
                     onPinPhoneSpeaker = {
                         val outcome = appHost.shortcutPinningController.requestPinPhoneSpeaker()
@@ -280,6 +350,18 @@ private fun AudioOutputAppContent(appHost: AppHost) {
             onDismiss = { devicePendingRemoval = null },
         )
     }
+}
+
+private fun openSettingsIntent(context: Context, intent: Intent): Boolean = try {
+    if (context !is android.app.Activity) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
 }
 
 private fun formatPinOutcome(

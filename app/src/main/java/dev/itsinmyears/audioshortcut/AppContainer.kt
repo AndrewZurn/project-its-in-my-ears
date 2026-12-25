@@ -6,6 +6,7 @@ import android.media.AudioManager
 import dev.itsinmyears.audioshortcut.audio.AndroidOutputControlLauncher
 import dev.itsinmyears.audioshortcut.audio.AudioRouteCapabilityProbe
 import dev.itsinmyears.audioshortcut.audio.AudioRouteCoordinator
+import dev.itsinmyears.audioshortcut.audio.AutoSwitchCoordinator
 import dev.itsinmyears.audioshortcut.audio.HearingDeviceStatus
 import dev.itsinmyears.audioshortcut.audio.SharedPreferencesSavedDeviceStore
 import dev.itsinmyears.audioshortcut.domain.AudioEnvironmentState
@@ -27,11 +28,15 @@ class AppContainer(
     val hearingDeviceStatus: HearingDeviceStatus = HearingDeviceStatus(appContext, capabilityProbe)
     val outputControlLauncher: AndroidOutputControlLauncher =
         AndroidOutputControlLauncher(appContext, capabilityProbe)
+    val autoSwitchCoordinator: AutoSwitchCoordinator = AutoSwitchCoordinator(appContext).also {
+        AutoSwitchCoordinator.activeCoordinator = it
+    }
     val audioRouteCoordinator: AudioRouteCoordinator = AudioRouteCoordinator(
         environmentSource = hearingDeviceStatus,
         launcher = outputControlLauncher,
         activityProvider = foregroundActivityProvider,
         fallbackContext = appContext,
+        autoSwitchController = autoSwitchCoordinator,
     )
     val homeShortcutManager: HomeShortcutManager = HomeShortcutManager(appContext)
     val savedDeviceRepository: SharedPreferencesSavedDeviceStore =
