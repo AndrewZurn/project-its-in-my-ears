@@ -67,6 +67,9 @@ class AudioShortcutApp : Application(), AppHost {
     override fun observeEnvironmentState(): Flow<AudioEnvironmentState> =
         container.observeEnvironmentState()
 
+    override fun currentEnvironmentState(): AudioEnvironmentState =
+        container.hearingDeviceStatus.snapshot()
+
     override fun buildDiagnosticReport(): DiagnosticReport =
         container.buildDiagnosticReport()
 

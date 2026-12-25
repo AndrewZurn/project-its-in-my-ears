@@ -1,8 +1,10 @@
 package dev.itsinmyears.audioshortcut.audio
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -57,11 +59,21 @@ class OutputSwitcherAccessibilityService : AccessibilityService() {
         val collected = collectSnapshots(root)
         when (val decision = OutputSwitcherMatcher.evaluate(collected.snapshots, request, nowMs = android.os.SystemClock.elapsedRealtime())) {
             AutoSwitchDecision.Wait -> {
-                OutputSwitcherMatcher.findActiveDeviceRowLabel(collected.snapshots)?.let { activeLabel ->
-                    coordinator.updateActiveOutput(classifyActiveLabel(activeLabel))
+                if (request.phase == AutoSwitchPhase.WAITING_FOR_TARGET) {
+                    OutputSwitcherMatcher.findActiveDeviceRowLabel(collected.snapshots)?.let { activeLabel ->
+                        coordinator.updateActiveOutput(classifyActiveLabel(activeLabel))
+                    }
                 }
                 if (request.phase == AutoSwitchPhase.WAITING_FOR_DONE) {
                     scheduleFollowUp(OutputSwitcherMatcher.DONE_DELAY_MS)
+                } else if (request.targetKind == AutoSwitchTargetKind.HEARING_AIDS ||
+                    request.targetKind == AutoSwitchTargetKind.BLUETOOTH_DEVICE
+                ) {
+                    val remainingMs = OutputSwitcherMatcher.MISSING_TARGET_GRACE_MS -
+                        (android.os.SystemClock.elapsedRealtime() - request.createdAtMs)
+                    if (remainingMs > 0L) {
+                        scheduleFollowUp(remainingMs + 50L)
+                    }
                 }
             }
             is AutoSwitchDecision.ClickTarget -> {
@@ -88,17 +100,16 @@ class OutputSwitcherAccessibilityService : AccessibilityService() {
                 scheduleFollowUp(OutputSwitcherMatcher.DONE_DELAY_MS)
             }
             is AutoSwitchDecision.ClickDone -> {
-                val matched = decision.matchedLabel?.takeIf { it.isNotBlank() }
-                    ?: OutputSwitcherMatcher.findActiveDeviceRowLabel(collected.snapshots)
-                if (decision.matchedLabel != null) {
+                // Only update activeOutput when the matcher specifically confirmed the target row.
+                // Never overwrite the freshly clicked target with a stale pre-click active row.
+                val confirmedLabel = decision.matchedLabel?.takeIf { it.isNotBlank() }
+                if (confirmedLabel != null) {
                     coordinator.updateActiveOutput(
                         ActiveOutputState(
                             kind = request.targetKind,
-                            label = matched,
+                            label = confirmedLabel,
                         ),
                     )
-                } else if (matched != null) {
-                    coordinator.updateActiveOutput(classifyActiveLabel(matched))
                 }
                 val doneNode = collected.nodesByIndex[decision.nodeIndex]
                 if (doneNode != null) {
@@ -111,6 +122,36 @@ class OutputSwitcherAccessibilityService : AccessibilityService() {
                 mainHandler.removeCallbacks(followUpCheckRunnable)
                 coordinator.disarm()
             }
+            is AutoSwitchDecision.TargetMissingInSwitcher -> {
+                decision.doneNodeIndex?.let { index ->
+                    collected.nodesByIndex[index]?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }
+                mainHandler.removeCallbacks(followUpCheckRunnable)
+                coordinator.disarm()
+                if (request.targetKind == AutoSwitchTargetKind.HEARING_AIDS) {
+                    coordinator.markPendingHearingAidReturn()
+                    openBluetoothSettingsFromService()
+                } else {
+                    val displayName = request.preferredLabels.lastOrNull() ?: "That speaker"
+                    coordinator.reportUnavailableNotice(
+                        deviceLabel = displayName,
+                        message = "$displayName appears to be turned off or out of range. Turn it on and try again.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun openBluetoothSettingsFromService() {
+        val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            // Leave the user on the current screen if Bluetooth settings cannot be opened.
+        } catch (_: SecurityException) {
+            // Leave the user on the current screen if launch is denied.
         }
     }
 

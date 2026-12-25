@@ -76,13 +76,6 @@ class AudioRouteCoordinator(
                 "You are on a phone call. This app only switches media audio — use the Speaker button on your call screen.",
             )
         }
-        if (target == RouteTarget.HearingAids &&
-            state.hearingAidState == HearingAidConnectionState.DISCONNECTED
-        ) {
-            return SwitchResult.Unavailable(
-                "No hearing aids are connected. Make sure they are turned on and paired in Bluetooth settings.",
-            )
-        }
         if (target == RouteTarget.PhoneSpeaker && !state.hasBuiltInSpeaker) {
             return SwitchResult.Unavailable(
                 "Built-in phone speaker was not detected on this device.",
@@ -147,7 +140,9 @@ class AudioRouteCoordinator(
         if (!autoSwitchController.isAutoSwitchEnabled()) return false
         when (target) {
             RouteTarget.PhoneSpeaker -> autoSwitchController.armForPhoneSpeaker()
-            RouteTarget.HearingAids -> autoSwitchController.armForHearingAids(state.hearingAidName)
+            RouteTarget.HearingAids -> autoSwitchController.armForHearingAids(
+                state.hearingAidName ?: autoSwitchController.lastKnownHearingAidName(),
+            )
             is RouteTarget.BluetoothDevice -> autoSwitchController.armForBluetoothDevice(
                 deviceName = target.name,
                 matchProductName = target.matchProductName,
@@ -194,7 +189,9 @@ class AudioRouteCoordinator(
         val targetLabel = when (target) {
             RouteTarget.PhoneSpeaker -> "\"This phone\""
             RouteTarget.HearingAids ->
-                state.hearingAidName?.let { "your hearing aids ($it)" } ?: "your hearing aids"
+                (state.hearingAidName ?: autoSwitchController.lastKnownHearingAidName())
+                    ?.let { "your hearing aids ($it)" }
+                    ?: "your hearing aids"
             is RouteTarget.BluetoothDevice -> "\"${target.name}\""
         }
         if (autoSwitchArmed && tier == OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER) {
@@ -203,6 +200,13 @@ class AudioRouteCoordinator(
             } else {
                 "No active media found. Attempting to select $targetLabel in Android audio controls."
             }
+        }
+        val disconnectedHearingAidHint = if (target == RouteTarget.HearingAids &&
+            state.hearingAidState == HearingAidConnectionState.DISCONNECTED
+        ) {
+            " If they are not listed, open Bluetooth settings to connect them."
+        } else {
+            ""
         }
         val disconnectedBluetoothHint = if (target is RouteTarget.BluetoothDevice && !target.isLikelyConnected) {
             " If it is not listed, make sure it is turned on and paired in Bluetooth settings."
@@ -254,7 +258,7 @@ class AudioRouteCoordinator(
                 }
             }
         }
-        return baseInstruction + disconnectedBluetoothHint
+        return baseInstruction + disconnectedHearingAidHint + disconnectedBluetoothHint
     }
 
     companion object {

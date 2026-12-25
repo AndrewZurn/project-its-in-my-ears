@@ -46,7 +46,7 @@ class AutoSwitchCoordinatorTest {
         )
         assertEquals(
             AutoSwitchDecision.ClickDone(nodeIndex = 5),
-            OutputSwitcherMatcher.evaluate(nodes, waitingForDone, nowMs = 1_400L),
+            OutputSwitcherMatcher.evaluate(nodes, waitingForDone, nowMs = 1_100L + OutputSwitcherMatcher.DONE_DELAY_MS),
         )
     }
 
@@ -130,7 +130,11 @@ class AutoSwitchCoordinatorTest {
 
         assertEquals(
             AutoSwitchDecision.CompleteWithoutDone,
-            OutputSwitcherMatcher.evaluate(appWindowWithoutSwitcher, waitingForDone, nowMs = 500L),
+            OutputSwitcherMatcher.evaluate(
+                appWindowWithoutSwitcher,
+                waitingForDone,
+                nowMs = 200L + OutputSwitcherMatcher.DONE_DELAY_MS,
+            ),
         )
     }
 
@@ -227,6 +231,120 @@ class AutoSwitchCoordinatorTest {
         )
         assertTrue(boseActive.matchesSavedDevice(savedBose))
         assertFalse(boseActive.matchesSavedDevice(savedJbl))
+    }
+
+    @Test
+    fun `matcher waits during grace period then reports TargetMissingInSwitcher for absent hearing aid`() {
+        val nodesWithoutHearingAid = listOf(
+            SwitcherNodeSnapshot(index = 0, viewIdResourceName = "com.android.systemui:id/media_output_dialog"),
+            SwitcherNodeSnapshot(index = 1, viewIdResourceName = "com.android.systemui:id/device_list", parentIndex = 0),
+            SwitcherNodeSnapshot(index = 2, viewIdResourceName = "com.android.systemui:id/main_content", isClickable = false, parentIndex = 1),
+            SwitcherNodeSnapshot(index = 3, text = "This phone", viewIdResourceName = "com.android.systemui:id/title", parentIndex = 2),
+            SwitcherNodeSnapshot(index = 4, text = "Done", viewIdResourceName = "com.android.systemui:id/done", isClickable = true, parentIndex = 0),
+        )
+        val request = AutoSwitchRequest(
+            targetKind = AutoSwitchTargetKind.HEARING_AIDS,
+            preferredLabels = listOf("SHERYL's hearing aids"),
+            fallbackContainsTokens = OutputSwitcherMatcher.HEARING_AID_FALLBACK_TOKENS,
+            createdAtMs = 1_000L,
+            expiresAtMs = 9_000L,
+        )
+
+        assertEquals(
+            AutoSwitchDecision.Wait,
+            OutputSwitcherMatcher.evaluate(nodesWithoutHearingAid, request, nowMs = 1_200L),
+        )
+        assertEquals(
+            AutoSwitchDecision.TargetMissingInSwitcher(doneNodeIndex = 4),
+            OutputSwitcherMatcher.evaluate(
+                nodesWithoutHearingAid,
+                request,
+                nowMs = 1_000L + OutputSwitcherMatcher.MISSING_TARGET_GRACE_MS,
+            ),
+        )
+    }
+
+    @Test
+    fun `coordinator remembers last known hearing aid name across hidden AudioManager snapshots`() {
+        val coordinator = AutoSwitchCoordinator(
+            clockMs = { 1_000L },
+            enabledProvider = { true },
+        )
+
+        coordinator.rememberHearingAidName("SHERYL's hearing aids")
+        coordinator.armForHearingAids(null)
+        assertEquals(listOf("SHERYL's hearing aids"), coordinator.peekActive()?.preferredLabels)
+
+        coordinator.markPendingHearingAidReturn()
+        assertTrue(coordinator.consumePendingHearingAidReturn())
+        assertFalse(coordinator.consumePendingHearingAidReturn())
+    }
+
+    @Test
+    fun `matcher reports TargetMissingInSwitcher for sleeping Bluetooth speaker after grace period`() {
+        val nodesWithoutSpeaker = listOf(
+            SwitcherNodeSnapshot(index = 0, viewIdResourceName = "com.android.systemui:id/media_output_dialog"),
+            SwitcherNodeSnapshot(index = 1, viewIdResourceName = "com.android.systemui:id/device_list", parentIndex = 0),
+            SwitcherNodeSnapshot(index = 2, viewIdResourceName = "com.android.systemui:id/main_content", isClickable = false, parentIndex = 1),
+            SwitcherNodeSnapshot(index = 3, text = "This phone", viewIdResourceName = "com.android.systemui:id/title", parentIndex = 2),
+            SwitcherNodeSnapshot(index = 4, text = "Done", viewIdResourceName = "com.android.systemui:id/done", isClickable = true, parentIndex = 0),
+        )
+        val request = AutoSwitchRequest(
+            targetKind = AutoSwitchTargetKind.BLUETOOTH_DEVICE,
+            preferredLabels = listOf("Bose Speaker"),
+            createdAtMs = 1_000L,
+            expiresAtMs = 9_000L,
+        )
+
+        assertEquals(
+            AutoSwitchDecision.Wait,
+            OutputSwitcherMatcher.evaluate(nodesWithoutSpeaker, request, nowMs = 1_200L),
+        )
+        assertEquals(
+            AutoSwitchDecision.TargetMissingInSwitcher(doneNodeIndex = 4),
+            OutputSwitcherMatcher.evaluate(
+                nodesWithoutSpeaker,
+                request,
+                nowMs = 1_000L + OutputSwitcherMatcher.MISSING_TARGET_GRACE_MS,
+            ),
+        )
+    }
+
+    @Test
+    fun `waiting for done clicks immediately once target moves to active row and never clobbers with stale row`() {
+        val staleNodes = pixel10DialogNodes() // SHERYL's hearing aids still active
+        val request = AutoSwitchRequest(
+            targetKind = AutoSwitchTargetKind.BLUETOOTH_DEVICE,
+            preferredLabels = listOf("Bose Speaker"),
+            createdAtMs = 1_000L,
+            expiresAtMs = 9_000L,
+            phase = AutoSwitchPhase.WAITING_FOR_DONE,
+            targetClickedAtMs = 1_100L,
+        )
+
+        // While stale row is still active before timeout, keep waiting.
+        assertEquals(
+            AutoSwitchDecision.Wait,
+            OutputSwitcherMatcher.evaluate(staleNodes, request, nowMs = 1_300L),
+        )
+        // After timeout with stale row still shown, click Done with matchedLabel=null so service does not clobber Bose.
+        assertEquals(
+            AutoSwitchDecision.ClickDone(nodeIndex = 11, matchedLabel = null),
+            OutputSwitcherMatcher.evaluate(staleNodes, request, nowMs = 1_100L + OutputSwitcherMatcher.DONE_DELAY_MS),
+        )
+
+        // Once Bose moves to the non-clickable active row, click Done immediately with matchedLabel confirmed!
+        val updatedNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, viewIdResourceName = "com.android.systemui:id/media_output_dialog"),
+            SwitcherNodeSnapshot(index = 1, viewIdResourceName = "com.android.systemui:id/device_list", parentIndex = 0),
+            SwitcherNodeSnapshot(index = 2, viewIdResourceName = "com.android.systemui:id/main_content", isClickable = false, parentIndex = 1),
+            SwitcherNodeSnapshot(index = 3, text = "Bose Revolve II SoundLink", viewIdResourceName = "com.android.systemui:id/title", parentIndex = 2),
+            SwitcherNodeSnapshot(index = 4, text = "Done", viewIdResourceName = "com.android.systemui:id/done", isClickable = true, parentIndex = 0),
+        )
+        assertEquals(
+            AutoSwitchDecision.ClickDone(nodeIndex = 4, matchedLabel = "Bose Revolve II SoundLink"),
+            OutputSwitcherMatcher.evaluate(updatedNodes, request, nowMs = 1_250L),
+        )
     }
 
     @Test

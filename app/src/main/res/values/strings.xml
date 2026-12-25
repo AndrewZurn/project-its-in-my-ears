@@ -9,6 +9,7 @@
     <string name="ui_status_hearing_aids_le_audio">Hearing aids connected (LE Audio)</string>
     <string name="ui_status_hearing_aids_connected">Hearing aids connected</string>
     <string name="ui_status_hearing_aids_disconnected">No hearing aids connected</string>
+    <string name="ui_status_hearing_aids_standby">Hearing aids on standby</string>
     <string name="ui_status_device_name">Device: %1$s</string>
     <string name="ui_status_media_active">Media appears active</string>
     <string name="ui_status_media_idle">No active media detected</string>
@@ -26,9 +27,12 @@
     <string name="ui_action_hearing_aids">Hearing Aids</string>
     <string name="ui_action_hearing_aids_sub">Play music or video in your hearing aids</string>
     <string name="ui_action_hearing_aids_cd">Hearing Aids. Open audio controls to play media in your hearing aids.</string>
-    <string name="ui_action_hearing_aids_disconnected_cd">Hearing Aids. No hearing aids connected. Tap for guidance.</string>
+    <string name="ui_action_hearing_aids_disconnected_cd">Hearing Aids. No hearing aids connected. Tap to open Bluetooth settings.</string>
     <string name="ui_action_bt_device_connected_sub">Connected — play media on this device</string>
     <string name="ui_action_bt_device_saved_sub">Play media on this device</string>
+    <string name="ui_action_bt_device_unavailable_sub">Turned off or out of range — tap to retry</string>
+    <string name="ui_bt_unavailable_dialog_title">%1$s isn\'t available</string>
+    <string name="ui_bt_unavailable_dialog_ok">OK</string>
     <string name="ui_action_bt_device_cd">%1$s. Open audio controls to play media on %1$s.</string>
     <string name="ui_action_bt_device_connected_cd">%1$s. Connected. Open audio controls to play media on %1$s.</string>
     <string name="ui_action_remove_bt_device_cd">Remove %1$s from your saved devices</string>

@@ -212,8 +212,11 @@ class AudioRouteCoordinatorTest {
     }
 
     @Test
-    fun `disconnected hearing aids guard blocks hearing aid target but allows speaker target`() = runTest {
-        val launcher = FakeOutputControlLauncher(systemSwitcherResult = true)
+    fun `disconnected hearing aids still opens output switcher first with bluetooth hint`() = runTest {
+        val launcher = FakeOutputControlLauncher(
+            systemSwitcherResult = true,
+            bluetoothSettingsResult = true,
+        )
         val coordinator = createCoordinator(
             state = AudioEnvironmentState(
                 hearingAidState = HearingAidConnectionState.DISCONNECTED,
@@ -224,17 +227,16 @@ class AudioRouteCoordinatorTest {
             activityProvider = { foregroundActivity },
         )
 
-        val aidResult = coordinator.switchToHearingAids()
-        assertTrue(aidResult is SwitchResult.Unavailable)
-        assertEquals(
-            "No hearing aids are connected. Make sure they are turned on and paired in Bluetooth settings.",
-            (aidResult as SwitchResult.Unavailable).reason,
-        )
-        assertEquals(0, launcher.totalLaunchAttempts())
+        val aidResult = coordinator.switchToHearingAids() as SwitchResult.NeedsUserAction
+        assertEquals("Opened audio controls", aidResult.openedControlLabel)
+        assertEquals(OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER, aidResult.tierUsed)
+        assertTrue(aidResult.instruction.contains("Bluetooth settings"))
+        assertEquals(1, launcher.systemSwitcherCalls)
+        assertEquals(0, launcher.bluetoothSettingsCalls)
 
         val speakerResult = coordinator.switchToPhoneSpeaker()
         assertTrue(speakerResult is SwitchResult.NeedsUserAction)
-        assertEquals(1, launcher.systemSwitcherCalls)
+        assertEquals(2, launcher.systemSwitcherCalls)
     }
 
     @Test

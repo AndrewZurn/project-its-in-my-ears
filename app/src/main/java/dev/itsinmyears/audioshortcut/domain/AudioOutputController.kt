@@ -157,6 +157,7 @@ interface AppHost {
     val savedDeviceStore: SavedDeviceStore
         get() = EmptySavedDeviceStore
     fun observeEnvironmentState(): Flow<AudioEnvironmentState>
+    fun currentEnvironmentState(): AudioEnvironmentState? = null
     fun buildDiagnosticReport(): DiagnosticReport
     fun openBluetoothSettings(): Boolean = false
 }

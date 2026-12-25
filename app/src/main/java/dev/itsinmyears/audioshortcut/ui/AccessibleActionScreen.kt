@@ -107,6 +107,7 @@ fun AccessibleActionScreen(
     autoSwitchEnabled: Boolean = false,
     autoSwitchStatusMessage: String? = null,
     activeOutput: ActiveOutputState? = null,
+    unavailableDeviceLabels: Set<String> = emptySet(),
     onOpenAccessibilitySettings: () -> Unit = {},
     onOpenAppInfoSettings: () -> Unit = {},
 ) {
@@ -131,6 +132,7 @@ fun AccessibleActionScreen(
             environmentState = environmentState,
             savedDevices = savedDevices,
             activeOutput = activeOutput,
+            unavailableDeviceLabels = unavailableDeviceLabels,
             onPhoneSpeakerClick = onPhoneSpeakerClick,
             onHearingAidsClick = onHearingAidsClick,
             onSavedDeviceClick = onSavedDeviceClick,
@@ -188,14 +190,17 @@ private fun HeaderSection() {
 private fun EnvironmentStatusCard(environmentState: AudioEnvironmentState) {
     val tokens = AccessibleThemeTokens.colors
     val isConnected = environmentState.hearingAidState != HearingAidConnectionState.DISCONNECTED
-    val hearingAidLabel = when (environmentState.hearingAidState) {
-        HearingAidConnectionState.CONNECTED_ASHA ->
+    val isStandby = !isConnected && environmentState.connectedBluetoothDevices.isNotEmpty()
+    val hearingAidLabel = when {
+        environmentState.hearingAidState == HearingAidConnectionState.CONNECTED_ASHA ->
             stringResource(id = R.string.ui_status_hearing_aids_asha)
-        HearingAidConnectionState.CONNECTED_LE_AUDIO ->
+        environmentState.hearingAidState == HearingAidConnectionState.CONNECTED_LE_AUDIO ->
             stringResource(id = R.string.ui_status_hearing_aids_le_audio)
-        HearingAidConnectionState.CONNECTED_UNKNOWN_PROTOCOL ->
+        environmentState.hearingAidState == HearingAidConnectionState.CONNECTED_UNKNOWN_PROTOCOL ->
             stringResource(id = R.string.ui_status_hearing_aids_connected)
-        HearingAidConnectionState.DISCONNECTED ->
+        isStandby ->
+            stringResource(id = R.string.ui_status_hearing_aids_standby)
+        else ->
             stringResource(id = R.string.ui_status_hearing_aids_disconnected)
     }
     val deviceName = environmentState.hearingAidName?.takeIf { it.isNotBlank() }
@@ -226,11 +231,23 @@ private fun EnvironmentStatusCard(environmentState: AudioEnvironmentState) {
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (isConnected) tokens.successContainer else tokens.warningContainer,
-                contentColor = if (isConnected) tokens.onSuccessContainer else tokens.onWarningContainer,
+                color = when {
+                    isConnected -> tokens.successContainer
+                    isStandby -> tokens.infoContainer
+                    else -> tokens.warningContainer
+                },
+                contentColor = when {
+                    isConnected -> tokens.onSuccessContainer
+                    isStandby -> tokens.onInfoContainer
+                    else -> tokens.onWarningContainer
+                },
                 border = BorderStroke(
                     width = 1.5.dp,
-                    color = if (isConnected) tokens.successBorder else tokens.warningBorder,
+                    color = when {
+                        isConnected -> tokens.successBorder
+                        isStandby -> tokens.infoBorder
+                        else -> tokens.warningBorder
+                    },
                 ),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -239,10 +256,9 @@ private fun EnvironmentStatusCard(environmentState: AudioEnvironmentState) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = if (isConnected) {
-                            Icons.Rounded.BluetoothAudio
-                        } else {
-                            Icons.Rounded.Warning
+                        imageVector = when {
+                            isConnected || isStandby -> Icons.Rounded.BluetoothAudio
+                            else -> Icons.Rounded.Warning
                         },
                         contentDescription = null,
                         modifier = Modifier.size(26.dp),
@@ -350,6 +366,7 @@ private fun PrimaryActionsSection(
     environmentState: AudioEnvironmentState,
     savedDevices: List<SavedBluetoothDevice>,
     activeOutput: ActiveOutputState?,
+    unavailableDeviceLabels: Set<String>,
     onPhoneSpeakerClick: () -> Unit,
     onHearingAidsClick: () -> Unit,
     onSavedDeviceClick: (SavedBluetoothDevice, Boolean) -> Unit,
@@ -421,14 +438,20 @@ private fun PrimaryActionsSection(
         savedDevices.forEach { device ->
             key(device.id) {
                 val isActive = activeOutput?.matchesSavedDevice(device) == true
+                val isUnavailable = !isActive && (
+                    device.name.lowercase() in unavailableDeviceLabels ||
+                        (device.matchProductName?.lowercase()?.let { it in unavailableDeviceLabels } == true)
+                    )
                 val isConnected = isActive || device.isLikelyConnected(environmentState.connectedBluetoothDevices)
                 val subtitle = when {
                     isActive -> currentlyActiveSub
+                    isUnavailable -> stringResource(id = R.string.ui_action_bt_device_unavailable_sub)
                     isConnected -> stringResource(id = R.string.ui_action_bt_device_connected_sub)
                     else -> stringResource(id = R.string.ui_action_bt_device_saved_sub)
                 }
                 val deviceCd = when {
                     isActive -> stringResource(id = R.string.ui_action_currently_active_cd, device.name)
+                    isUnavailable -> "${device.name}. Turned off or out of range. Tap to try again."
                     isConnected -> stringResource(id = R.string.ui_action_bt_device_connected_cd, device.name)
                     else -> stringResource(id = R.string.ui_action_bt_device_cd, device.name)
                 }
@@ -441,6 +464,7 @@ private fun PrimaryActionsSection(
                     removeActionLabel = removeCd,
                     icon = iconForDeviceKind(device.kind),
                     isActive = isActive,
+                    isUnavailable = isUnavailable,
                     onClick = { onSavedDeviceClick(device, isConnected) },
                     onRequestRemove = { onRemoveSavedDeviceClick(device) },
                 )
@@ -502,6 +526,7 @@ private fun SwipeToRemoveDeviceItem(
     removeActionLabel: String,
     icon: ImageVector,
     isActive: Boolean = false,
+    isUnavailable: Boolean = false,
     onClick: () -> Unit,
     onRequestRemove: () -> Unit,
 ) {
@@ -570,11 +595,12 @@ private fun SwipeToRemoveDeviceItem(
                 subtitle = subtitle,
                 contentDescriptionText = contentDescriptionText,
                 icon = icon,
-                containerColor = tokens.bluetoothDeviceFill,
-                contentColor = tokens.onBluetoothDeviceFill,
-                iconContainerColor = tokens.bluetoothDeviceIconContainer,
-                iconTintColor = tokens.onBluetoothDeviceIconContainer,
+                containerColor = if (isUnavailable) tokens.errorContainer else tokens.bluetoothDeviceFill,
+                contentColor = if (isUnavailable) tokens.onErrorContainer else tokens.onBluetoothDeviceFill,
+                iconContainerColor = if (isUnavailable) tokens.errorBorder else tokens.bluetoothDeviceIconContainer,
+                iconTintColor = if (isUnavailable) MaterialTheme.colorScheme.onError else tokens.onBluetoothDeviceIconContainer,
                 isActive = isActive,
+                isUnavailable = isUnavailable,
                 onClick = onClick,
                 modifier = Modifier.semantics {
                     customActions = listOf(
@@ -602,6 +628,7 @@ private fun PrimaryRouteButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isActive: Boolean = false,
+    isUnavailable: Boolean = false,
 ) {
     val tokens = AccessibleThemeTokens.colors
     Button(
@@ -615,7 +642,11 @@ private fun PrimaryRouteButton(
                 role = Role.Button
             },
         shape = RoundedCornerShape(40.dp),
-        border = if (isActive) BorderStroke(2.5.dp, tokens.successBorder) else null,
+        border = when {
+            isActive -> BorderStroke(2.5.dp, tokens.successBorder)
+            isUnavailable -> BorderStroke(2.dp, tokens.errorBorder)
+            else -> null
+        },
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor,
@@ -662,6 +693,14 @@ private fun PrimaryRouteButton(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = null,
                     tint = tokens.successBorder,
+                    modifier = Modifier.size(28.dp),
+                )
+            } else if (isUnavailable) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = tokens.errorBorder,
                     modifier = Modifier.size(28.dp),
                 )
             }

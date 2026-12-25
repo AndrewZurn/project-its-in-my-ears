@@ -80,6 +80,12 @@ data class ActiveOutputState(
     }
 }
 
+/** One-shot notice emitted when an armed Bluetooth device is missing from SystemUI's Output Switcher. */
+data class UnavailableDeviceNotice(
+    val deviceLabel: String,
+    val message: String,
+)
+
 /** Action computed by [OutputSwitcherMatcher] for the current SystemUI window tree. */
 sealed interface AutoSwitchDecision {
     /** Wait for more window updates without clicking anything. */
@@ -104,11 +110,17 @@ sealed interface AutoSwitchDecision {
 
     /** Window no longer looks like the Output Switcher after clicking; finish cleanly. */
     data object CompleteWithoutDone : AutoSwitchDecision
+
+    /** Confirmed switcher dialog is populated, but the target row is genuinely absent. */
+    data class TargetMissingInSwitcher(
+        val doneNodeIndex: Int?,
+    ) : AutoSwitchDecision
 }
 
 /** Abstraction for arming/disarming the optional [OutputSwitcherAccessibilityService]. */
 interface AutoSwitchController {
     fun isAutoSwitchEnabled(): Boolean
+    fun lastKnownHearingAidName(): String? = null
     fun armForPhoneSpeaker()
     fun armForHearingAids(deviceName: String?)
     fun armForBluetoothDevice(deviceName: String, matchProductName: String? = null)
@@ -131,7 +143,8 @@ object NoOpAutoSwitchController : AutoSwitchController {
 object OutputSwitcherMatcher {
 
     const val SYSTEM_UI_PACKAGE = "com.android.systemui"
-    const val DONE_DELAY_MS = 250L
+    const val DONE_DELAY_MS = 600L
+    const val MISSING_TARGET_GRACE_MS = 700L
     const val REQUEST_TIMEOUT_MS = 8_000L
 
     val PHONE_SPEAKER_LABELS = listOf(
@@ -198,7 +211,20 @@ object OutputSwitcherMatcher {
                 if (!isSwitcherDialog) {
                     return AutoSwitchDecision.Wait
                 }
-                val target = findTargetNode(nodes, request) ?: return AutoSwitchDecision.Wait
+                val target = findTargetNode(nodes, request)
+                if (target == null) {
+                    val hasDeviceList = nodes.any { it.viewIdResourceName == ID_DEVICE_LIST }
+                    val elapsedMs = nowMs - request.createdAtMs
+                    return if ((request.targetKind == AutoSwitchTargetKind.HEARING_AIDS ||
+                            request.targetKind == AutoSwitchTargetKind.BLUETOOTH_DEVICE) &&
+                        hasDeviceList &&
+                        elapsedMs >= MISSING_TARGET_GRACE_MS
+                    ) {
+                        AutoSwitchDecision.TargetMissingInSwitcher(doneNodeIndex = doneIndex)
+                    } else {
+                        AutoSwitchDecision.Wait
+                    }
+                }
                 val clickableIndex = findNearestClickableAncestor(nodes, target.index)
                 val alreadyActive = isNodeOrAncestorSelected(nodes, target.index) ||
                     (clickableIndex == null && isActiveNonClickableDeviceRow(nodes, target.index))
@@ -221,12 +247,18 @@ object OutputSwitcherMatcher {
             }
 
             AutoSwitchPhase.WAITING_FOR_DONE -> {
+                val activeLabel = findActiveDeviceRowLabel(nodes)
+                val targetNowActive = activeLabel != null &&
+                    targetMatchesRequest(activeLabel, request)
                 val clickedAt = request.targetClickedAtMs ?: nowMs
-                if (nowMs - clickedAt < DONE_DELAY_MS) {
+                if (!targetNowActive && nowMs - clickedAt < DONE_DELAY_MS) {
                     return AutoSwitchDecision.Wait
                 }
                 if (doneIndex != null) {
-                    AutoSwitchDecision.ClickDone(doneIndex)
+                    AutoSwitchDecision.ClickDone(
+                        nodeIndex = doneIndex,
+                        matchedLabel = if (targetNowActive) activeLabel else null,
+                    )
                 } else {
                     // SystemUI already dismissed the switcher modal (or auto-closed on selection).
                     val stillShowsSwitcher = isSwitcherDialog && findTargetNode(nodes, request) != null
@@ -372,6 +404,19 @@ object OutputSwitcherMatcher {
         return false
     }
 
+    private fun targetMatchesRequest(
+        activeLabel: String,
+        request: AutoSwitchRequest,
+    ): Boolean = when (request.targetKind) {
+        AutoSwitchTargetKind.PHONE_SPEAKER ->
+            PHONE_SPEAKER_LABELS.any { it.equals(activeLabel.trim(), ignoreCase = true) }
+        AutoSwitchTargetKind.HEARING_AIDS ->
+            request.preferredLabels.any { activeLabel.equals(it, ignoreCase = true) || activeLabel.contains(it, ignoreCase = true) } ||
+                request.fallbackContainsTokens.any { activeLabel.contains(it, ignoreCase = true) }
+        AutoSwitchTargetKind.BLUETOOTH_DEVICE ->
+            matchesPreferredDeviceLabel(request.preferredLabels, activeLabel)
+    }
+
     /** Returns true when [candidateLabel] matches any preferred Bluetooth device label or nickname token. */
     internal fun matchesPreferredDeviceLabel(
         preferredLabels: List<String>,
@@ -494,12 +539,46 @@ class AutoSwitchCoordinator internal constructor(
     )
 
     private val pendingRef = AtomicReference<AutoSwitchRequest?>(null)
+    private val lastKnownHearingAidNameRef = AtomicReference<String?>(null)
+    private val pendingHearingAidReturnRef = java.util.concurrent.atomic.AtomicBoolean(false)
     private val _activeOutput = MutableStateFlow<ActiveOutputState?>(null)
+    private val _unavailableNotice = MutableStateFlow<UnavailableDeviceNotice?>(null)
 
     /** Last confirmed active audio output reported by SystemUI's Output Switcher. */
     val activeOutput: StateFlow<ActiveOutputState?> = _activeOutput.asStateFlow()
 
+    /** One-shot message set when an armed Bluetooth device is missing from SystemUI's Output Switcher. */
+    val unavailableNotice: StateFlow<UnavailableDeviceNotice?> = _unavailableNotice.asStateFlow()
+
+    fun reportUnavailableNotice(deviceLabel: String, message: String) {
+        _unavailableNotice.value = UnavailableDeviceNotice(
+            deviceLabel = deviceLabel,
+            message = message,
+        )
+    }
+
+    fun clearUnavailableNotice() {
+        _unavailableNotice.value = null
+    }
+
+    override fun lastKnownHearingAidName(): String? = lastKnownHearingAidNameRef.get()
+
+    fun rememberHearingAidName(name: String?) {
+        val trimmed = name?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        lastKnownHearingAidNameRef.set(trimmed)
+    }
+
+    fun markPendingHearingAidReturn() {
+        pendingHearingAidReturnRef.set(true)
+    }
+
+    fun consumePendingHearingAidReturn(): Boolean =
+        pendingHearingAidReturnRef.getAndSet(false)
+
     fun updateActiveOutput(state: ActiveOutputState?) {
+        if (state?.kind == AutoSwitchTargetKind.HEARING_AIDS) {
+            rememberHearingAidName(state.label)
+        }
         _activeOutput.value = state
     }
 
@@ -518,9 +597,10 @@ class AutoSwitchCoordinator internal constructor(
     }
 
     override fun armForHearingAids(deviceName: String?) {
-        val preferred = listOfNotNull(
-            deviceName?.trim()?.takeIf { it.isNotEmpty() },
-        )
+        rememberHearingAidName(deviceName)
+        val effectiveName = deviceName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: lastKnownHearingAidNameRef.get()
+        val preferred = listOfNotNull(effectiveName)
         arm(
             targetKind = AutoSwitchTargetKind.HEARING_AIDS,
             preferredLabels = preferred,

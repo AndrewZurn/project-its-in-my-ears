@@ -719,4 +719,40 @@ class AccessibleActionScreenTest {
         assertEquals(0, boseClicks)
         assertEquals(1, speakerClicks)
     }
+
+    @Test
+    fun unavailableBluetoothPill_showsTurnedOffSubtitle_andRemainsClickable() {
+        var boseClicks = 0
+        val boseDevice = SavedBluetoothDevice(id = "bose-1", name = "Bose Speaker")
+
+        composeTestRule.setContent {
+            AccessibleTheme {
+                AccessibleActionScreen(
+                    environmentState = AudioEnvironmentState(),
+                    lastSwitchResult = null,
+                    lastActionTarget = null,
+                    pinningSupported = true,
+                    pinStatusMessage = null,
+                    savedDevices = listOf(boseDevice),
+                    unavailableDeviceLabels = setOf("bose speaker"),
+                    onPhoneSpeakerClick = {},
+                    onHearingAidsClick = {},
+                    onSavedDeviceClick = { _, _ -> boseClicks++ },
+                    onPinPhoneSpeaker = {},
+                    onPinHearingAids = {},
+                    onOpenHelp = {},
+                    onOpenDiagnostics = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Turned off or out of range — tap to retry")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bose Speaker")
+            .performScrollTo()
+            .performClick()
+
+        assertEquals(1, boseClicks)
+    }
 }
