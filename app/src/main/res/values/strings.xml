@@ -30,6 +30,8 @@
     <string name="ui_action_bt_device_cd">%1$s. Open audio controls to play media on %1$s.</string>
     <string name="ui_action_bt_device_connected_cd">%1$s. Connected. Open audio controls to play media on %1$s.</string>
     <string name="ui_action_remove_bt_device_cd">Remove %1$s from your saved devices</string>
+    <string name="ui_action_bt_swipe_remove_label">Remove</string>
+    <string name="ui_action_bt_swipe_hint">Swipe left on a saved device to remove it.</string>
     <string name="ui_action_add_bt_device">Add Bluetooth Device</string>
     <string name="ui_action_add_bt_device_cd">Add a new Bluetooth speaker or headset to your saved list.</string>
 

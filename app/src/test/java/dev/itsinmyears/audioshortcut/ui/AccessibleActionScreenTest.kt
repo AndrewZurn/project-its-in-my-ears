@@ -13,11 +13,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -560,14 +561,21 @@ class AccessibleActionScreenTest {
             .performScrollTo()
             .assertIsDisplayed()
 
+        composeTestRule.onNodeWithText("Swipe left on a saved device to remove it.")
+            .performScrollTo()
+            .assertIsDisplayed()
+
         composeTestRule.onNodeWithText("Garage Speaker")
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Remove Garage Speaker from your saved devices")
-            .performScrollTo()
-            .assertHeightIsAtLeast(56.dp)
-            .performClick()
+            .performTouchInput { swipeLeft() }
+        composeTestRule.waitForIdle()
         assertEquals(garageSpeaker, removedDevice)
+
+        // Button stays visible until the user confirms removal in the dialog.
+        composeTestRule.onNodeWithText("Garage Speaker")
+            .performScrollTo()
+            .assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Add Bluetooth Device")
             .performScrollTo()

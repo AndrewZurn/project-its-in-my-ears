@@ -1,7 +1,9 @@
 package dev.itsinmyears.audioshortcut.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,21 +39,30 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -370,59 +381,39 @@ private fun PrimaryActionsSection(
         )
 
         savedDevices.forEach { device ->
-            val isConnected = device.isLikelyConnected(environmentState.connectedBluetoothDevices)
-            val subtitle = if (isConnected) {
-                stringResource(id = R.string.ui_action_bt_device_connected_sub)
-            } else {
-                stringResource(id = R.string.ui_action_bt_device_saved_sub)
-            }
-            val deviceCd = if (isConnected) {
-                stringResource(id = R.string.ui_action_bt_device_connected_cd, device.name)
-            } else {
-                stringResource(id = R.string.ui_action_bt_device_cd, device.name)
-            }
-            val removeCd = stringResource(id = R.string.ui_action_remove_bt_device_cd, device.name)
+            key(device.id) {
+                val isConnected = device.isLikelyConnected(environmentState.connectedBluetoothDevices)
+                val subtitle = if (isConnected) {
+                    stringResource(id = R.string.ui_action_bt_device_connected_sub)
+                } else {
+                    stringResource(id = R.string.ui_action_bt_device_saved_sub)
+                }
+                val deviceCd = if (isConnected) {
+                    stringResource(id = R.string.ui_action_bt_device_connected_cd, device.name)
+                } else {
+                    stringResource(id = R.string.ui_action_bt_device_cd, device.name)
+                }
+                val removeCd = stringResource(id = R.string.ui_action_remove_bt_device_cd, device.name)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PrimaryRouteButton(
+                SwipeToRemoveDeviceItem(
                     label = device.name,
                     subtitle = subtitle,
                     contentDescriptionText = deviceCd,
+                    removeActionLabel = removeCd,
                     icon = iconForDeviceKind(device.kind),
-                    containerColor = tokens.bluetoothDeviceFill,
-                    contentColor = tokens.onBluetoothDeviceFill,
-                    iconContainerColor = tokens.bluetoothDeviceIconContainer,
-                    iconTintColor = tokens.onBluetoothDeviceIconContainer,
                     onClick = { onSavedDeviceClick(device, isConnected) },
-                    modifier = Modifier.weight(1f),
+                    onRequestRemove = { onRemoveSavedDeviceClick(device) },
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
-                ) {
-                    IconButton(
-                        onClick = { onRemoveSavedDeviceClick(device) },
-                        modifier = Modifier
-                            .size(56.dp)
-                            .semantics {
-                                contentDescription = removeCd
-                                role = Role.Button
-                            },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
             }
+        }
+
+        if (savedDevices.isNotEmpty()) {
+            Text(
+                text = stringResource(id = R.string.ui_action_bt_swipe_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
 
         OutlinedButton(
@@ -460,6 +451,100 @@ private fun PrimaryActionsSection(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToRemoveDeviceItem(
+    label: String,
+    subtitle: String,
+    contentDescriptionText: String,
+    removeActionLabel: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    onRequestRemove: () -> Unit,
+) {
+    val tokens = AccessibleThemeTokens.colors
+    val currentOnRequestRemove by rememberUpdatedState(onRequestRemove)
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { targetValue ->
+            if (targetValue == SwipeToDismissBoxValue.EndToStart) {
+                currentOnRequestRemove()
+            }
+            // Never auto-dismiss: snap the pill back until the user confirms in the dialog.
+            false
+        },
+        positionalThreshold = { totalDistance -> totalDistance * 0.45f },
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            val isRevealing = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
+                dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            val bgColor = if (isRevealing) {
+                tokens.errorContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
+            val contentColor = if (isRevealing) {
+                tokens.onErrorContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(40.dp))
+                    .background(bgColor)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                if (isRevealing) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.ui_action_bt_swipe_remove_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = contentColor,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+            }
+        },
+        content = {
+            PrimaryRouteButton(
+                label = label,
+                subtitle = subtitle,
+                contentDescriptionText = contentDescriptionText,
+                icon = icon,
+                containerColor = tokens.bluetoothDeviceFill,
+                contentColor = tokens.onBluetoothDeviceFill,
+                iconContainerColor = tokens.bluetoothDeviceIconContainer,
+                iconTintColor = tokens.onBluetoothDeviceIconContainer,
+                onClick = onClick,
+                modifier = Modifier.semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(label = removeActionLabel) {
+                            currentOnRequestRemove()
+                            true
+                        },
+                    )
+                },
+            )
+        },
+    )
 }
 
 @Composable
