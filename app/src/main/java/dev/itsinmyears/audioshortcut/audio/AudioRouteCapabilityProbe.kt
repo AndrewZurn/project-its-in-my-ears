@@ -65,6 +65,16 @@ class AudioRouteCapabilityProbe(
             ?.map(::formatDeviceSummary)
             .orEmpty()
 
+        val inputDevicesSummary = audioManager
+            ?.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            ?.map(::formatDeviceSummary)
+            .orEmpty()
+
+        val communicationDeviceSummary = audioManager
+            ?.let { manager -> runCatching { manager.communicationDevice }.getOrNull() }
+            ?.let(::formatDeviceSummary)
+            ?: "None"
+
         val audioModeDescription = audioManager?.let {
             describeAudioMode(mode = it.mode, sdkInt = sdkInt)
         } ?: "AUDIO_MANAGER_UNAVAILABLE"
@@ -80,6 +90,8 @@ class AudioRouteCapabilityProbe(
             audioModeDescription = audioModeDescription,
             isMusicActive = audioManager?.isMusicActive ?: false,
             activePlaybackCount = audioManager?.activePlaybackConfigurations?.size ?: 0,
+            communicationDeviceSummary = communicationDeviceSummary,
+            inputDevicesSummary = inputDevicesSummary,
         )
     }
 
@@ -108,6 +120,7 @@ class AudioRouteCapabilityProbe(
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Built-in Speaker"
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE -> "Built-in Speaker (Safe)"
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Built-in Earpiece"
+        AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Built-in Mic"
         AudioDeviceInfo.TYPE_HEARING_AID -> "Hearing Aid (ASHA)"
         AudioDeviceInfo.TYPE_BLE_HEADSET -> "LE Audio Headset"
         AudioDeviceInfo.TYPE_BLE_SPEAKER -> "LE Audio Speaker"

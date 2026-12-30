@@ -196,9 +196,9 @@ class AccessibleActionScreenTest {
     }
 
     @Test
-    fun unavailable_rendersActiveCallBannerAndReasonClearly() {
-        val callReason =
-            "You are on a phone call. This app only switches media audio — use the Speaker button on your call screen."
+    fun activeCall_rendersCallAudioAndMicStatus_andShowsCallCapableSubtitles() {
+        val boseDevice = SavedBluetoothDevice(id = "bose-1", name = "Bose Speaker")
+        val mediaOnlyDevice = SavedBluetoothDevice(id = "jbl-1", name = "JBL Flip 6")
 
         composeTestRule.setContent {
             AccessibleTheme {
@@ -206,9 +206,26 @@ class AccessibleActionScreenTest {
                     environmentState = AudioEnvironmentState(
                         hearingAidState = HearingAidConnectionState.CONNECTED_ASHA,
                         isPhoneCallActive = true,
+                        activeCommunicationDeviceName = "Phonak Lumity",
+                        activeCommunicationDeviceType = android.media.AudioDeviceInfo.TYPE_HEARING_AID,
+                        activeInputDeviceName = "Phone mic",
+                        connectedBluetoothDevices = listOf(
+                            DetectedBluetoothDevice(name = "Bose Speaker", supportsCallAudio = true),
+                            DetectedBluetoothDevice(name = "JBL Flip 6", supportsCallAudio = false),
+                        ),
                     ),
-                    lastSwitchResult = SwitchResult.Unavailable(callReason),
-                    lastActionTarget = AudioRouteTarget.PHONE_SPEAKER,
+                    lastSwitchResult = SwitchResult.NeedsUserAction(
+                        openedControlLabel = "Opened call screen",
+                        instruction = "Tap Audio or Speaker on your call screen and choose \"Bose Speaker\".",
+                    ),
+                    lastActionTarget = null,
+                    lastActionLabel = "Bose Speaker",
+                    savedDevices = listOf(boseDevice, mediaOnlyDevice),
+                    // Stale media active output should not disable Bose during a phone call routed to hearing aids.
+                    activeOutput = dev.itsinmyears.audioshortcut.audio.ActiveOutputState(
+                        kind = dev.itsinmyears.audioshortcut.audio.AutoSwitchTargetKind.BLUETOOTH_DEVICE,
+                        label = "Bose Speaker",
+                    ),
                     pinningSupported = true,
                     pinStatusMessage = null,
                     onPhoneSpeakerClick = {},
@@ -221,12 +238,24 @@ class AccessibleActionScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Phone call in progress — this app only controls media audio")
+        composeTestRule.onNodeWithText("Phone call in progress — tap a device to switch call audio")
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText(callReason)
+        composeTestRule.onNodeWithText("Call output: Phonak Lumity")
             .performScrollTo()
             .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Microphone: Phone mic")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Connected — call audio & mic ready")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Connected for media only — check Phone calls in Bluetooth")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bose Speaker")
+            .performScrollTo()
+            .assert(hasClickAction())
     }
 
     @Test

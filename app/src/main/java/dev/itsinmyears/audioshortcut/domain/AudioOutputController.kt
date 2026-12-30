@@ -51,6 +51,7 @@ data class SavedBluetoothDevice(
 data class DetectedBluetoothDevice(
     val name: String,
     val suggestedKind: SavedDeviceKind = SavedDeviceKind.SPEAKER,
+    val supportsCallAudio: Boolean = false,
 )
 
 /** Result of trying to save a Bluetooth device into the local app list. */
@@ -91,9 +92,13 @@ data class AudioEnvironmentState(
     val hearingAidName: String? = null,
     val isMediaLikelyActive: Boolean = false,
     val isPhoneCallActive: Boolean = false,
+    val isVoipCallActive: Boolean = false,
     val hasBuiltInSpeaker: Boolean = true,
     val bestAvailableTier: OutputSwitcherTier = OutputSwitcherTier.MANUAL_INSTRUCTIONS_ONLY,
     val connectedBluetoothDevices: List<DetectedBluetoothDevice> = emptyList(),
+    val activeCommunicationDeviceName: String? = null,
+    val activeCommunicationDeviceType: Int? = null,
+    val activeInputDeviceName: String? = null,
 )
 
 /** Local-only diagnostic summary for troubleshooting real-device behavior. */
@@ -108,6 +113,8 @@ data class DiagnosticReport(
     val audioModeDescription: String,
     val isMusicActive: Boolean,
     val activePlaybackCount: Int,
+    val communicationDeviceSummary: String = "None",
+    val inputDevicesSummary: List<String> = emptyList(),
 )
 
 /** Entry point for switching media audio toward the phone speaker, hearing aids, or saved Bluetooth devices. */

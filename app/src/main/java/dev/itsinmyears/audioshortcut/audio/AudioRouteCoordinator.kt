@@ -22,6 +22,9 @@ class AudioRouteCoordinator(
     private val activityProvider: () -> Activity?,
     private val fallbackContext: Context,
     private val autoSwitchController: AutoSwitchController = NoOpAutoSwitchController,
+    private val ongoingCallOpener: () -> Boolean = {
+        OutputSwitcherAccessibilityService.tryOpenActiveCallFromStatusBar()
+    },
 ) : AudioOutputController {
 
     override suspend fun switchToPhoneSpeaker(): SwitchResult =
@@ -71,15 +74,14 @@ class AudioRouteCoordinator(
     private fun requestSwitch(target: RouteTarget): SwitchResult {
         val state = environmentSource.snapshot()
 
-        if (state.isPhoneCallActive) {
-            return SwitchResult.Unavailable(
-                "You are on a phone call. This app only switches media audio — use the Speaker button on your call screen.",
-            )
-        }
         if (target == RouteTarget.PhoneSpeaker && !state.hasBuiltInSpeaker) {
             return SwitchResult.Unavailable(
                 "Built-in phone speaker was not detected on this device.",
             )
+        }
+
+        if (state.isPhoneCallActive) {
+            return requestCallSwitch(target = target, state = state)
         }
 
         val foregroundActivity = activityProvider()
@@ -131,6 +133,225 @@ class AudioRouteCoordinator(
             openedControlLabel = LABEL_MANUAL_STEPS,
             state = state,
         )
+    }
+
+    private fun requestCallSwitch(
+        target: RouteTarget,
+        state: AudioEnvironmentState,
+    ): SwitchResult {
+        val foregroundActivity = activityProvider()
+        val launchContext = foregroundActivity ?: fallbackContext
+        val autoSwitchArmed = armCallAutoSwitchIfEnabled(target = target, state = state)
+
+        // Prefer tapping the live SystemUI status-bar call chip, which jumps directly into the
+        // active call screen (Phone InCallActivity or VoIP app like WhatsApp) instead of opening
+        // Google Phone's Call Log / Home tab.
+        val openedFromChip = autoSwitchArmed && runLauncherStep(fallback = false) {
+            ongoingCallOpener()
+        }
+        if (openedFromChip) {
+            return SwitchResult.NeedsUserAction(
+                instruction = buildCallInstruction(
+                    target = target,
+                    state = state,
+                    tier = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+                    autoSwitchArmed = true,
+                ),
+                openedControlLabel = LABEL_CALL_AUTO_SWITCHING,
+                tierUsed = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+            )
+        }
+
+        // For VoIP calls (e.g., WhatsApp, Meet, Zoom), never fall back to opening the cellular Phone app.
+        if (state.isVoipCallActive) {
+            if (autoSwitchArmed) {
+                autoSwitchController.disarm()
+            }
+            if (foregroundActivity != null) {
+                val mediaAutoSwitchArmed = armAutoSwitchIfEnabled(target = target, state = state)
+                val switcherOpened = runLauncherStep(fallback = false) {
+                    launcher.tryShowSystemOutputSwitcher(foregroundActivity)
+                }
+                if (switcherOpened) {
+                    return SwitchResult.NeedsUserAction(
+                        instruction = buildCallInstruction(
+                            target = target,
+                            state = state,
+                            tier = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+                            autoSwitchArmed = mediaAutoSwitchArmed,
+                        ),
+                        openedControlLabel = if (mediaAutoSwitchArmed) LABEL_AUTO_SWITCHING else LABEL_OPENED_CONTROLS,
+                        tierUsed = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+                    )
+                }
+                if (mediaAutoSwitchArmed) {
+                    autoSwitchController.disarm()
+                }
+            }
+        } else {
+            val callScreenOpened = runLauncherStep(fallback = false) {
+                launcher.tryOpenCallScreen(launchContext)
+            }
+            if (callScreenOpened) {
+                return SwitchResult.NeedsUserAction(
+                    instruction = buildCallInstruction(
+                        target = target,
+                        state = state,
+                        tier = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+                        autoSwitchArmed = autoSwitchArmed,
+                    ),
+                    openedControlLabel = if (autoSwitchArmed) LABEL_CALL_AUTO_SWITCHING else LABEL_OPENED_CALL_SCREEN,
+                    tierUsed = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+                )
+            }
+            if (autoSwitchArmed) {
+                autoSwitchController.disarm()
+            }
+        }
+
+        if (runLauncherStep(fallback = false) { launcher.tryShowCallVolumePanel() }) {
+            return SwitchResult.NeedsUserAction(
+                instruction = buildCallInstruction(
+                    target = target,
+                    state = state,
+                    tier = OutputSwitcherTier.VOLUME_PANEL,
+                    autoSwitchArmed = false,
+                ),
+                openedControlLabel = LABEL_OPENED_CONTROLS,
+                tierUsed = OutputSwitcherTier.VOLUME_PANEL,
+            )
+        }
+
+        val openedSettingsAction = runLauncherStep(fallback = null) {
+            launcher.tryOpenAudioSettings(launchContext)
+        }
+        if (openedSettingsAction != null) {
+            return SwitchResult.NeedsUserAction(
+                instruction = buildCallInstruction(
+                    target = target,
+                    state = state,
+                    tier = OutputSwitcherTier.SYSTEM_SETTINGS,
+                    autoSwitchArmed = false,
+                ),
+                openedControlLabel = LABEL_OPENED_SETTINGS,
+                tierUsed = OutputSwitcherTier.SYSTEM_SETTINGS,
+            )
+        }
+
+        return SwitchResult.NeedsUserAction(
+            instruction = buildCallInstruction(
+                target = target,
+                state = state,
+                tier = OutputSwitcherTier.MANUAL_INSTRUCTIONS_ONLY,
+                autoSwitchArmed = false,
+            ),
+            openedControlLabel = LABEL_MANUAL_STEPS,
+            tierUsed = OutputSwitcherTier.MANUAL_INSTRUCTIONS_ONLY,
+        )
+    }
+
+    private fun armCallAutoSwitchIfEnabled(
+        target: RouteTarget,
+        state: AudioEnvironmentState,
+    ): Boolean {
+        if (!autoSwitchController.isAutoSwitchEnabled()) return false
+        when (target) {
+            RouteTarget.PhoneSpeaker -> autoSwitchController.armForCallTarget(
+                targetKind = AutoSwitchTargetKind.PHONE_SPEAKER,
+                activeDeviceName = state.activeCommunicationDeviceName,
+            )
+            RouteTarget.HearingAids -> autoSwitchController.armForCallTarget(
+                targetKind = AutoSwitchTargetKind.HEARING_AIDS,
+                deviceName = state.hearingAidName ?: autoSwitchController.lastKnownHearingAidName(),
+                activeDeviceName = state.activeCommunicationDeviceName,
+            )
+            is RouteTarget.BluetoothDevice -> autoSwitchController.armForCallTarget(
+                targetKind = AutoSwitchTargetKind.BLUETOOTH_DEVICE,
+                deviceName = target.name,
+                matchProductName = target.matchProductName,
+                activeDeviceName = state.activeCommunicationDeviceName,
+            )
+        }
+        return true
+    }
+
+    private fun buildCallInstruction(
+        target: RouteTarget,
+        state: AudioEnvironmentState,
+        tier: OutputSwitcherTier,
+        autoSwitchArmed: Boolean,
+    ): String {
+        val targetLabel = when (target) {
+            RouteTarget.PhoneSpeaker -> "\"Speaker\""
+            RouteTarget.HearingAids ->
+                (state.hearingAidName ?: autoSwitchController.lastKnownHearingAidName())
+                    ?.let { "your hearing aids ($it)" }
+                    ?: "your hearing aids"
+            is RouteTarget.BluetoothDevice -> "\"${target.name}\""
+        }
+        val micNote = when (target) {
+            RouteTarget.PhoneSpeaker -> " This moves both call audio and microphone to your phone."
+            RouteTarget.HearingAids ->
+                if (state.hearingAidState == HearingAidConnectionState.CONNECTED_ASHA) {
+                    " Call voice plays in your hearing aids and uses your phone mic."
+                } else {
+                    " If your hearing aids support LE Audio, both call audio and mic move together."
+                }
+            is RouteTarget.BluetoothDevice ->
+                " Bluetooth call audio moves both speaker and microphone together."
+        }
+        val matchedConnected = if (target is RouteTarget.BluetoothDevice) {
+            val matchKey = target.matchProductName?.trim()
+            state.connectedBluetoothDevices.firstOrNull { detected ->
+                detected.name.equals(target.name, ignoreCase = true) ||
+                    (matchKey != null && detected.name.equals(matchKey, ignoreCase = true))
+            }
+        } else {
+            null
+        }
+        val callSupportHint = if (target is RouteTarget.BluetoothDevice) {
+            when {
+                matchedConnected != null && !matchedConnected.supportsCallAudio ->
+                    " Note: $targetLabel appears connected for media only — enable Phone calls in Bluetooth settings if supported."
+                !target.isLikelyConnected ->
+                    " If it is not listed, make sure it is turned on and paired for Phone calls in Bluetooth settings."
+                else -> ""
+            }
+        } else {
+            ""
+        }
+
+        if (autoSwitchArmed && tier == OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER) {
+            return if (state.isVoipCallActive) {
+                "Auto-selecting $targetLabel for your call app (like WhatsApp).$micNote$callSupportHint"
+            } else {
+                "Auto-selecting $targetLabel on your phone call screen.$micNote$callSupportHint"
+            }
+        }
+
+        val base = when (tier) {
+            OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER ->
+                if (state.isVoipCallActive) {
+                    "Select $targetLabel in audio controls, or switch in your call app (like WhatsApp)."
+                } else {
+                    "Tap Audio or Speaker on your call screen and choose $targetLabel."
+                }
+            OutputSwitcherTier.VOLUME_PANEL ->
+                if (state.isVoipCallActive) {
+                    "Return to your call app (like WhatsApp), tap Speaker or Bluetooth, and choose $targetLabel."
+                } else {
+                    "Return to your call screen, tap Audio or Speaker, and choose $targetLabel."
+                }
+            OutputSwitcherTier.SYSTEM_SETTINGS ->
+                "In Settings, check that $targetLabel is enabled for Phone calls, then choose it on your call screen."
+            OutputSwitcherTier.MANUAL_INSTRUCTIONS_ONLY ->
+                if (state.isVoipCallActive) {
+                    "Open your call app (like WhatsApp), tap Speaker or Bluetooth, and choose $targetLabel."
+                } else {
+                    "Open your active phone call screen, tap Audio or Speaker, and choose $targetLabel."
+                }
+        }
+        return base + micNote + callSupportHint
     }
 
     private fun armAutoSwitchIfEnabled(
@@ -263,7 +484,9 @@ class AudioRouteCoordinator(
 
     companion object {
         private const val LABEL_OPENED_CONTROLS = "Opened audio controls"
+        private const val LABEL_OPENED_CALL_SCREEN = "Opened call screen"
         private const val LABEL_AUTO_SWITCHING = "Selecting audio output…"
+        private const val LABEL_CALL_AUTO_SWITCHING = "Switching call audio…"
         private const val LABEL_OPENED_SETTINGS = "Opened audio settings"
         private const val LABEL_MANUAL_STEPS = "Manual steps required"
     }

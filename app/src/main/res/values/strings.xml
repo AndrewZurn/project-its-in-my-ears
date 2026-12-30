@@ -3,7 +3,7 @@
     <string name="app_name">Audio Output</string>
 
     <!-- Main screen -->
-    <string name="ui_main_subtitle">Move music and videos between your phone speaker, hearing aids, and saved Bluetooth devices.</string>
+    <string name="ui_main_subtitle">Move media and phone call audio between your phone speaker, hearing aids, and saved Bluetooth devices.</string>
     <string name="ui_status_section_title">Current Audio Status</string>
     <string name="ui_status_hearing_aids_asha">Hearing aids connected (ASHA)</string>
     <string name="ui_status_hearing_aids_le_audio">Hearing aids connected (LE Audio)</string>
@@ -14,8 +14,10 @@
     <string name="ui_status_media_active">Media appears active</string>
     <string name="ui_status_media_idle">No active media detected</string>
     <string name="ui_status_speaker_missing">Built-in phone speaker was not detected</string>
-    <string name="ui_call_warning_title">Phone call in progress — this app only controls media audio</string>
-    <string name="ui_call_warning_body">Use the Speaker button on your phone call screen for calls. Your hearing aids remain connected.</string>
+    <string name="ui_call_warning_title">Phone call in progress — tap a device to switch call audio</string>
+    <string name="ui_call_warning_body">Tap any device below to open your call screen\'s audio picker. Bluetooth headsets and call-capable speakers switch both output and microphone together; ASHA hearing aids use your phone mic.</string>
+    <string name="ui_call_status_output">Call output: %1$s</string>
+    <string name="ui_call_status_input">Microphone: %1$s</string>
 
     <!-- Primary actions -->
     <string name="ui_actions_section_title">Choose Media Output</string>
@@ -29,6 +31,8 @@
     <string name="ui_action_hearing_aids_cd">Hearing Aids. Open audio controls to play media in your hearing aids.</string>
     <string name="ui_action_hearing_aids_disconnected_cd">Hearing Aids. No hearing aids connected. Tap to open Bluetooth settings.</string>
     <string name="ui_action_bt_device_connected_sub">Connected — play media on this device</string>
+    <string name="ui_action_bt_device_call_ready_sub">Connected — call audio &amp; mic ready</string>
+    <string name="ui_action_bt_device_media_only_sub">Connected for media only — check Phone calls in Bluetooth</string>
     <string name="ui_action_bt_device_saved_sub">Play media on this device</string>
     <string name="ui_action_bt_device_unavailable_sub">Turned off or out of range — tap to retry</string>
     <string name="ui_bt_unavailable_dialog_title">%1$s isn\'t available</string>
@@ -73,12 +77,12 @@
 
     <!-- Optional one-tap auto-switch accessibility service -->
     <string name="accessibility_service_label">Audio Output One-Tap Switch</string>
-    <string name="accessibility_service_description">Only taps your chosen audio output device and Done inside Android\'s Output Switcher immediately after you press a button in Audio Output. Does not monitor other apps or store any screen content.</string>
+    <string name="accessibility_service_description">Only taps your chosen audio output device inside Android\'s Output Switcher or your Phone call audio picker immediately after you press a button in Audio Output. Never presses Hang up, Mute, or Keypad, and does not store screen content.</string>
     <string name="ui_autoswitch_section_title">One-Tap Auto-Switch</string>
     <string name="ui_autoswitch_status_on">One-tap auto-switch is ON</string>
     <string name="ui_autoswitch_status_off">One-tap auto-switch is OFF (optional)</string>
-    <string name="ui_autoswitch_body_on">Tapping Phone Speaker, Hearing Aids, or a saved device will automatically pick it in Android\'s audio popup and close it for you.</string>
-    <string name="ui_autoswitch_body_off">Turn on \"Audio Output One-Tap Switch\" in Accessibility settings so tapping a big button automatically selects your output and closes Android\'s popup.</string>
+    <string name="ui_autoswitch_body_on">Tapping Phone Speaker, Hearing Aids, or a saved device will automatically pick it in Android\'s audio popup or Phone call audio picker for you.</string>
+    <string name="ui_autoswitch_body_off">Turn on \"Audio Output One-Tap Switch\" in Accessibility settings so tapping a big button automatically selects your output (for media and phone calls) and closes the popup.</string>
     <string name="ui_autoswitch_restricted_hint">If the toggle is greyed out (sideloaded app on Android 13+): tap Open App Info below, tap the 3-dot menu (⋮) in the top right, choose \"Allow restricted settings\", then return to Accessibility settings.</string>
     <string name="ui_autoswitch_btn_open_accessibility">Open Accessibility Settings</string>
     <string name="ui_autoswitch_btn_open_accessibility_cd">Open Android Accessibility settings to turn on one-tap audio switching.</string>
@@ -123,7 +127,7 @@
     <string name="help_sec2_placeholder_body">Screenshot placeholder — capture actual Pixel Output Switcher or Volume Panel screen showing connected hearing aids during real-device check.</string>
 
     <string name="help_sec3_title">What happens during phone calls</string>
-    <string name="help_sec3_body">This app only controls media audio (music, video, podcasts, and spoken articles). It does not change or interrupt live phone calls, and it never turns off Bluetooth or disconnects your hearing aids.\n\nDuring a phone call, use the Speaker button directly on your phone call screen if you want call audio on the phone speaker.</string>
+    <string name="help_sec3_body">During an active call, tap Phone Speaker, Hearing Aids, or a saved Bluetooth device to switch call audio. With One-Tap Auto-Switch on, Audio Output opens your Phone call screen and selects the device in the Audio picker automatically.\n\nAndroid pairs call output and microphone input per device:\n• Bluetooth headsets and call-capable speakers switch both voice output and mic together.\n• Phone Speaker switches both voice output and mic to your phone.\n• ASHA hearing aids receive call audio while using your phone\'s microphone.\n\nYour hearing aids stay paired and are never disconnected.</string>
 
     <string name="help_sec4_title">How to put icons on your home screen</string>
     <string name="help_sec4_body">Option A — In this app:\nScroll down on the main screen to \"Add to Home Screen\" and tap Add \"Phone Speaker\" Shortcut and Add \"Hearing Aids\" Shortcut.\n\nOption B — Long-press the app icon:\nTouch and hold the Audio Output app icon on your home screen or apps list, then drag Phone Speaker and Hearing Aids onto your home screen.\n\nOption C — 1x1 Home-screen widgets:\nTouch and hold an empty spot on your home screen, tap Widgets, open Audio Output, and drag the 1x1 Phone Speaker or Hearing Aids widget onto your screen.</string>
@@ -145,6 +149,8 @@
     <string name="diag_label_output_switcher">System Output Switcher support</string>
     <string name="diag_label_settings_actions">Resolvable Settings actions</string>
     <string name="diag_label_output_devices">Output devices summary</string>
+    <string name="diag_label_comm_device">Active call / communication device</string>
+    <string name="diag_label_input_devices">Input / microphone devices</string>
     <string name="diag_label_audio_mode">Audio mode</string>
     <string name="diag_label_music_active">Music active</string>
     <string name="diag_label_playback_count">Active playback count</string>

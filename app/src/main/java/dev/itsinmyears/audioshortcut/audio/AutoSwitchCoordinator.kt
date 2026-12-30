@@ -8,11 +8,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicReference
 
-/** Logical target category for an armed Output Switcher auto-tap request. */
+/** Logical target category for an armed Output Switcher or call-audio picker request. */
 enum class AutoSwitchTargetKind {
     PHONE_SPEAKER,
     HEARING_AIDS,
     BLUETOOTH_DEVICE,
+}
+
+/** Whether the armed request is targeting media playback or an active phone call. */
+enum class AutoSwitchContext {
+    MEDIA_OUTPUT,
+    CALL_AUDIO,
 }
 
 /** Two-phase state machine for tapping the target output row and then dismissing with "Done". */
@@ -22,8 +28,9 @@ enum class AutoSwitchPhase {
 }
 
 /**
- * Ephemeral request created immediately before launching Android's system Output Switcher.
- * Expires automatically so [OutputSwitcherAccessibilityService] never clicks unrelated UI.
+ * Ephemeral request created immediately before launching Android's system Output Switcher or
+ * Phone call screen. Expires automatically so [OutputSwitcherAccessibilityService] never clicks
+ * unrelated UI.
  */
 data class AutoSwitchRequest(
     val targetKind: AutoSwitchTargetKind,
@@ -33,6 +40,9 @@ data class AutoSwitchRequest(
     val expiresAtMs: Long,
     val phase: AutoSwitchPhase = AutoSwitchPhase.WAITING_FOR_TARGET,
     val targetClickedAtMs: Long? = null,
+    val switchContext: AutoSwitchContext = AutoSwitchContext.MEDIA_OUTPUT,
+    val pickerOpenedAtMs: Long? = null,
+    val activeCallDeviceName: String? = null,
 ) {
     fun isExpired(nowMs: Long): Boolean = nowMs >= expiresAtMs
 }
@@ -124,6 +134,19 @@ interface AutoSwitchController {
     fun armForPhoneSpeaker()
     fun armForHearingAids(deviceName: String?)
     fun armForBluetoothDevice(deviceName: String, matchProductName: String? = null)
+    fun armForCallTarget(
+        targetKind: AutoSwitchTargetKind,
+        deviceName: String? = null,
+        matchProductName: String? = null,
+        activeDeviceName: String? = null,
+    ) = when (targetKind) {
+        AutoSwitchTargetKind.PHONE_SPEAKER -> armForPhoneSpeaker()
+        AutoSwitchTargetKind.HEARING_AIDS -> armForHearingAids(deviceName)
+        AutoSwitchTargetKind.BLUETOOTH_DEVICE -> armForBluetoothDevice(
+            deviceName = deviceName.orEmpty(),
+            matchProductName = matchProductName,
+        )
+    }
     fun disarm()
 }
 
@@ -565,6 +588,11 @@ class AutoSwitchCoordinator internal constructor(
 
     fun rememberHearingAidName(name: String?) {
         val trimmed = name?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (trimmed.equals("Bluetooth", ignoreCase = true) ||
+            trimmed.equals("Hearing Aids", ignoreCase = true)
+        ) {
+            return
+        }
         lastKnownHearingAidNameRef.set(trimmed)
     }
 
@@ -626,6 +654,55 @@ class AutoSwitchCoordinator internal constructor(
         )
     }
 
+    override fun armForCallTarget(
+        targetKind: AutoSwitchTargetKind,
+        deviceName: String?,
+        matchProductName: String?,
+        activeDeviceName: String?,
+    ) {
+        val cleanedActive = activeDeviceName?.trim()?.takeIf { it.isNotEmpty() }
+        when (targetKind) {
+            AutoSwitchTargetKind.PHONE_SPEAKER -> arm(
+                targetKind = AutoSwitchTargetKind.PHONE_SPEAKER,
+                preferredLabels = CallAudioPickerMatcher.CALL_SPEAKER_LABELS,
+                fallbackContainsTokens = emptyList(),
+                switchContext = AutoSwitchContext.CALL_AUDIO,
+                activeCallDeviceName = cleanedActive,
+            )
+            AutoSwitchTargetKind.HEARING_AIDS -> {
+                rememberHearingAidName(deviceName)
+                val effectiveName = deviceName?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: lastKnownHearingAidNameRef.get()
+                arm(
+                    targetKind = AutoSwitchTargetKind.HEARING_AIDS,
+                    preferredLabels = listOfNotNull(effectiveName),
+                    fallbackContainsTokens = OutputSwitcherMatcher.HEARING_AID_FALLBACK_TOKENS,
+                    switchContext = AutoSwitchContext.CALL_AUDIO,
+                    activeCallDeviceName = cleanedActive,
+                )
+            }
+            AutoSwitchTargetKind.BLUETOOTH_DEVICE -> {
+                val preferred = buildList {
+                    matchProductName?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                    deviceName?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
+                        if (none { it.equals(name, ignoreCase = true) }) add(name)
+                    }
+                }
+                if (preferred.isEmpty()) {
+                    disarm()
+                    return
+                }
+                arm(
+                    targetKind = AutoSwitchTargetKind.BLUETOOTH_DEVICE,
+                    preferredLabels = preferred,
+                    fallbackContainsTokens = emptyList(),
+                    switchContext = AutoSwitchContext.CALL_AUDIO,
+                    activeCallDeviceName = cleanedActive,
+                )
+            }
+        }
+    }
+
     override fun disarm() {
         pendingRef.set(null)
     }
@@ -652,10 +729,22 @@ class AutoSwitchCoordinator internal constructor(
         }
     }
 
+    fun markCallPickerOpened(nowMs: Long = clockMs()) {
+        pendingRef.updateAndGet { current ->
+            if (current == null || current.isExpired(nowMs)) {
+                null
+            } else {
+                current.copy(pickerOpenedAtMs = nowMs)
+            }
+        }
+    }
+
     internal fun arm(
         targetKind: AutoSwitchTargetKind,
         preferredLabels: List<String>,
         fallbackContainsTokens: List<String>,
+        switchContext: AutoSwitchContext = AutoSwitchContext.MEDIA_OUTPUT,
+        activeCallDeviceName: String? = null,
     ) {
         if (!isAutoSwitchEnabled()) {
             pendingRef.set(null)
@@ -669,6 +758,8 @@ class AutoSwitchCoordinator internal constructor(
                 fallbackContainsTokens = fallbackContainsTokens,
                 createdAtMs = now,
                 expiresAtMs = now + OutputSwitcherMatcher.REQUEST_TIMEOUT_MS,
+                switchContext = switchContext,
+                activeCallDeviceName = activeCallDeviceName,
             ),
         )
     }
@@ -677,5 +768,584 @@ class AutoSwitchCoordinator internal constructor(
         /** Shared process-local coordinator accessed by [OutputSwitcherAccessibilityService]. */
         @Volatile
         internal var activeCoordinator: AutoSwitchCoordinator? = null
+    }
+}
+
+/** Action computed by [CallAudioPickerMatcher] for the active Phone/InCall UI window tree. */
+sealed interface CallPickerDecision {
+    /** Wait for more window updates without clicking anything. */
+    data object Wait : CallPickerDecision
+
+    /** Click the "Return to call" banner on the Phone home screen to reach the active call UI. */
+    data class ReturnToCall(val nodeIndex: Int) : CallPickerDecision
+
+    /** Click the call-screen audio/speaker button to reveal the audio route picker sheet. */
+    data class OpenPicker(val nodeIndex: Int) : CallPickerDecision
+
+    /** Click the matching device option inside the open call audio route picker. */
+    data class ClickOption(
+        val nodeIndex: Int,
+        val matchedLabel: String,
+    ) : CallPickerDecision
+
+    /** The requested call route is already active. */
+    data class AlreadySelected(val matchedLabel: String? = null) : CallPickerDecision
+
+    /** Picker sheet is open, but the requested Bluetooth device is absent. */
+    data object TargetMissing : CallPickerDecision
+
+    /** Finished waiting after a single-toggle click with no picker sheet appearing. */
+    data object Complete : CallPickerDecision
+}
+
+/**
+ * Pure matching logic for locating the audio route button and Bluetooth/speaker device options
+ * inside the Pixel Phone / Dialer in-call screen without ever touching hang-up, mute, hold, or
+ * keypad controls.
+ */
+object CallAudioPickerMatcher {
+
+    val CALL_UI_PACKAGES = setOf(
+        "com.google.android.dialer",
+        "com.android.incallui",
+        "com.android.dialer",
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+    )
+
+    val CALL_SPEAKER_LABELS = listOf(
+        "Speaker",
+        "Phone speaker",
+        "This phone",
+        "Speakerphone",
+    )
+
+    const val SINGLE_TOGGLE_SETTLE_MS = 900L
+
+    private val FORBIDDEN_LABEL_TOKENS = listOf(
+        "end call",
+        "hang up",
+        "decline",
+        "answer",
+        "mute",
+        "unmute",
+        "hold",
+        "unhold",
+        "keypad",
+        "add call",
+        "merge",
+        "record",
+        "video",
+        "camera",
+        "flip",
+        "screen share",
+        "share screen",
+        "leave",
+        "emoji",
+        "reaction",
+        "participant",
+        "effect",
+        "caption",
+        "turn off",
+        "disconnect",
+        "volume",
+        "reply",
+        "swap",
+        "transfer",
+        "call screen",
+        "rtt",
+        "dial",
+    )
+
+    private val FORBIDDEN_EXACT_LABELS = setOf(
+        "end",
+        "more",
+        "cancel",
+        "close",
+        "back",
+    )
+
+    private val ID_AUDIO_ROUTE_SELECTOR = "audio_route_selector"
+    private val ID_MENU_ITEM = "menu_item"
+    private val ID_MENU_ITEM_CHECK_MARK = "menu_item_check_mark"
+    private val ID_BUTTON_AUDIO_ROUTE = "button_audio_route"
+
+    private val HEARING_AID_CALL_FALLBACK_LABELS = listOf("bluetooth")
+
+    private val PICKER_HEADER_HINTS = listOf(
+        "audio route",
+        "call audio",
+        "change audio",
+        "choose audio",
+        "select audio",
+        "sound output",
+    )
+
+    private val ROUTE_BUTTON_LABELS = listOf(
+        "audio",
+        "audio route",
+        "audio output",
+        "audio device",
+        "speaker",
+        "speakerphone",
+        "bluetooth",
+        "switch audio",
+        "choose audio",
+        "change audio",
+    )
+
+    private val ROUTE_BUTTON_CONTAINS_TOKENS = listOf(
+        "speakerphone",
+        "speaker",
+        "bluetooth",
+        "audio route",
+        "audio output",
+        "audio device",
+        "switch audio",
+        "choose audio",
+        "change audio",
+        "earpiece",
+    )
+
+    private val KNOWN_ROUTE_OPTION_LABELS = listOf(
+        "speaker",
+        "speakerphone",
+        "phone",
+        "earpiece",
+        "wired headset",
+        "bluetooth",
+        "hearing aid",
+        "hearing device",
+    )
+
+    private val RETURN_TO_CALL_HINTS = listOf(
+        "return to call",
+        "tap to return to call",
+        "back to call",
+        "ongoing call",
+    )
+
+    private val ONGOING_CALL_CHIP_ID_HINTS = listOf(
+        "ongoing_call",
+        "call_chip",
+        "promoted_ongoing_call",
+        "status_bar_chip",
+    )
+
+    private val ONGOING_CALL_CHIP_LABEL_HINTS = listOf(
+        "ongoing call",
+        "ongoing video call",
+        "ongoing voice call",
+        "return to call",
+        "tap to return to call",
+        "active call",
+        "phone call",
+        "video call",
+        "voice call",
+    )
+
+    private val CALL_CARD_LABEL_HINTS = listOf(
+        "ongoing call",
+        "ongoing video call",
+        "ongoing voice call",
+        "return to call",
+        "tap to return to call",
+        "video call",
+        "voice call",
+    )
+
+    private val CALL_TIMER_REGEX = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
+
+    /** Locates the clickable ongoing-call chip inside SystemUI's status bar window. */
+    fun findOngoingCallChip(nodes: List<SwitcherNodeSnapshot>): Int? {
+        val eligible = nodes.filter { node ->
+            node.isEnabled &&
+                !isOngoingCallForbiddenNode(node) &&
+                node.searchableLabels.none { label ->
+                    val lower = label.lowercase()
+                    lower.contains("missed") || lower.contains("voicemail") || lower.contains("message")
+                } &&
+                OutputSwitcherMatcher.findNearestClickableAncestor(nodes, node.index) != null
+        }
+
+        val byId = eligible.firstOrNull { node ->
+            val id = node.viewIdResourceName?.lowercase() ?: return@firstOrNull false
+            ONGOING_CALL_CHIP_ID_HINTS.any { id.contains(it) }
+        }
+        if (byId != null) {
+            return OutputSwitcherMatcher.findNearestClickableAncestor(nodes, byId.index)
+        }
+
+        val byLabel = eligible.firstOrNull { node ->
+            node.searchableLabels.any { label ->
+                val lower = label.lowercase()
+                ONGOING_CALL_CHIP_LABEL_HINTS.any { lower.contains(it) }
+            }
+        }
+        if (byLabel != null) {
+            return OutputSwitcherMatcher.findNearestClickableAncestor(nodes, byLabel.index)
+        }
+
+        // Fallback: call duration timer (e.g., "0:14") inside a chip/call-related view ID (never the clock).
+        val byTimer = eligible.firstOrNull { node ->
+            val id = node.viewIdResourceName?.lowercase().orEmpty()
+            !id.contains("clock") &&
+                (id.contains("chip") || id.contains("call") || id.contains("timer") || id.contains("chronometer")) &&
+                node.searchableLabels.any { CALL_TIMER_REGEX.matches(it.trim()) }
+        }
+        return byTimer?.let { OutputSwitcherMatcher.findNearestClickableAncestor(nodes, it.index) }
+    }
+
+    /**
+     * Locates the clickable body of Android 17's dropped-down SystemUI "Ongoing call" live-update
+     * card (never touching its Hang Up or Mute action buttons).
+     */
+    fun findOngoingCallNotificationCard(nodes: List<SwitcherNodeSnapshot>): Int? {
+        val byIndex = nodes.associateBy { it.index }
+        val candidates = nodes.filter { node ->
+            node.isEnabled &&
+                !isOngoingCallForbiddenNode(node) &&
+                node.searchableLabels.any { label ->
+                    val lower = label.lowercase()
+                    !lower.contains("missed") &&
+                        !lower.contains("voicemail") &&
+                        CALL_CARD_LABEL_HINTS.any { lower.contains(it) }
+                }
+        }
+        for (node in candidates) {
+            val clickableIndex = OutputSwitcherMatcher.findNearestClickableAncestor(nodes, node.index) ?: continue
+            val clickableNode = byIndex[clickableIndex] ?: continue
+            if (!isOngoingCallForbiddenNode(clickableNode)) {
+                return clickableIndex
+            }
+        }
+        return null
+    }
+
+    /** Allows "video call" / "voice call" labels when finding an active call chip or card, while blocking actions. */
+    private fun isOngoingCallForbiddenNode(node: SwitcherNodeSnapshot): Boolean {
+        val id = node.viewIdResourceName?.lowercase().orEmpty()
+        if (id.contains("end_call") || id.contains("mute") || id.contains("hold") || id.contains("keypad") || id.contains("dialpad")) {
+            return true
+        }
+        return node.searchableLabels.any { label ->
+            val lower = label.trim().lowercase()
+            lower in FORBIDDEN_EXACT_LABELS ||
+                lower.contains("end call") ||
+                lower.contains("hang up") ||
+                lower.contains("decline") ||
+                lower.contains("answer") ||
+                lower.contains("mute") ||
+                lower.contains("unmute") ||
+                lower.contains("reply") ||
+                lower.contains("dismiss")
+        }
+    }
+
+    fun evaluate(
+        nodes: List<SwitcherNodeSnapshot>,
+        request: AutoSwitchRequest,
+        nowMs: Long,
+    ): CallPickerDecision {
+        if (nodes.isEmpty() || request.isExpired(nowMs)) {
+            return CallPickerDecision.Wait
+        }
+
+        val clickableOptions = nodes.filter { node ->
+            node.isEnabled &&
+                !isForbiddenNode(node) &&
+                OutputSwitcherMatcher.findNearestClickableAncestor(nodes, node.index) != null
+        }
+
+        val pickerOpen = looksLikePickerSheet(nodes, clickableOptions, request)
+        if (pickerOpen) {
+            val selectorOptions = getAudioRouteSelectorOptions(nodes, clickableOptions)
+            val targetNode = findTargetOption(selectorOptions, request)
+            if (targetNode != null) {
+                val label = targetNode.searchableLabels.firstOrNull().orEmpty()
+                val alreadyActive = isOptionActive(nodes, targetNode.index)
+                if (alreadyActive) {
+                    return CallPickerDecision.AlreadySelected(matchedLabel = label.takeIf { it.isNotBlank() })
+                }
+                val clickableIndex = OutputSwitcherMatcher.findNearestClickableAncestor(nodes, targetNode.index)
+                    ?: return CallPickerDecision.Wait
+                return CallPickerDecision.ClickOption(
+                    nodeIndex = clickableIndex,
+                    matchedLabel = label,
+                )
+            }
+            val elapsedMs = nowMs - (request.pickerOpenedAtMs ?: request.createdAtMs)
+            return if ((request.targetKind == AutoSwitchTargetKind.HEARING_AIDS ||
+                    request.targetKind == AutoSwitchTargetKind.BLUETOOTH_DEVICE) &&
+                elapsedMs >= OutputSwitcherMatcher.MISSING_TARGET_GRACE_MS
+            ) {
+                CallPickerDecision.TargetMissing
+            } else {
+                CallPickerDecision.Wait
+            }
+        }
+
+        // If we already tapped the in-call Audio/Speaker button and no picker sheet opened after a short wait,
+        // it was either a direct speaker toggle or the system UI dismissed itself.
+        val openedAt = request.pickerOpenedAtMs
+        if (openedAt != null) {
+            return if (nowMs - openedAt >= SINGLE_TOGGLE_SETTLE_MS) {
+                CallPickerDecision.Complete
+            } else {
+                CallPickerDecision.Wait
+            }
+        }
+
+        // If launching the Phone app landed on its Call Log / Home tab instead of InCallActivity,
+        // tap the "Return to call" banner first.
+        val returnToCallIndex = findReturnToCallBanner(nodes)
+        if (returnToCallIndex != null) {
+            return CallPickerDecision.ReturnToCall(nodeIndex = returnToCallIndex)
+        }
+
+        val audioButton = findInCallAudioButton(nodes, request) ?: return CallPickerDecision.Wait
+        val audioButtonLabel = audioButton.searchableLabels.firstOrNull().orEmpty()
+        val isExactSpeakerButton = audioButtonLabel.equals("Speaker", ignoreCase = true) ||
+            audioButtonLabel.equals("Speakerphone", ignoreCase = true) ||
+            audioButtonLabel.equals("Speaker on", ignoreCase = true)
+        if (request.targetKind == AutoSwitchTargetKind.PHONE_SPEAKER &&
+            isExactSpeakerButton &&
+            isNodeOrAncestorActive(nodes, audioButton.index)
+        ) {
+            return CallPickerDecision.AlreadySelected(matchedLabel = audioButtonLabel)
+        }
+
+        val clickableIndex = OutputSwitcherMatcher.findNearestClickableAncestor(nodes, audioButton.index)
+            ?: return CallPickerDecision.Wait
+        return CallPickerDecision.OpenPicker(nodeIndex = clickableIndex)
+    }
+
+    private fun looksLikePickerSheet(
+        allNodes: List<SwitcherNodeSnapshot>,
+        clickableOptions: List<SwitcherNodeSnapshot>,
+        request: AutoSwitchRequest,
+    ): Boolean {
+        if (allNodes.any { it.viewIdResourceName?.equals(ID_AUDIO_ROUTE_SELECTOR, ignoreCase = true) == true }) {
+            return true
+        }
+        val hasHeader = allNodes.any { node ->
+            node.searchableLabels.any { label ->
+                PICKER_HEADER_HINTS.any { hint -> label.contains(hint, ignoreCase = true) }
+            }
+        }
+        if (hasHeader) return true
+
+        val matchedDistinctTargets = mutableSetOf<String>()
+        for (node in clickableOptions) {
+            for (label in node.searchableLabels) {
+                val lower = label.lowercase()
+                val matchedKnown = KNOWN_ROUTE_OPTION_LABELS.firstOrNull { known ->
+                    lower == known || (known.length >= 5 && lower.contains(known))
+                }
+                if (matchedKnown != null) {
+                    matchedDistinctTargets.add(matchedKnown)
+                } else if (request.preferredLabels.any { it.length >= 3 && lower.contains(it.lowercase()) }) {
+                    matchedDistinctTargets.add("preferred:$lower")
+                }
+            }
+        }
+        // In-call screen typically has a single "Audio"/"Speaker" button; a picker sheet shows 2+ distinct routes.
+        return matchedDistinctTargets.size >= 2
+    }
+
+    /**
+     * When Pixel Dialer exposes `audio_route_selector`, restrict option candidates strictly to
+     * rows inside that selector so we never match the bottom-sheet header or fixed toolbar button.
+     */
+    private fun getAudioRouteSelectorOptions(
+        allNodes: List<SwitcherNodeSnapshot>,
+        clickableOptions: List<SwitcherNodeSnapshot>,
+    ): List<SwitcherNodeSnapshot> {
+        val byIndex = allNodes.associateBy { it.index }
+        val selectorNode = allNodes.firstOrNull {
+            it.viewIdResourceName?.equals(ID_AUDIO_ROUTE_SELECTOR, ignoreCase = true) == true
+        } ?: return clickableOptions
+        val scoped = clickableOptions.filter { node ->
+            hasAncestorIndex(byIndex, node.index, selectorNode.index)
+        }
+        return scoped.ifEmpty { clickableOptions }
+    }
+
+    private fun hasAncestorIndex(
+        byIndex: Map<Int, SwitcherNodeSnapshot>,
+        startIndex: Int,
+        targetIndex: Int,
+    ): Boolean {
+        var current = byIndex[startIndex]
+        val visited = mutableSetOf<Int>()
+        while (current != null && visited.add(current.index)) {
+            if (current.index == targetIndex) return true
+            current = current.parentIndex?.let(byIndex::get)
+        }
+        return false
+    }
+
+    private fun findTargetOption(
+        candidates: List<SwitcherNodeSnapshot>,
+        request: AutoSwitchRequest,
+    ): SwitcherNodeSnapshot? {
+        for (preferred in request.preferredLabels) {
+            val normalized = preferred.trim()
+            if (normalized.isEmpty()) continue
+            val exact = candidates.firstOrNull { node ->
+                node.searchableLabels.any { it.equals(normalized, ignoreCase = true) }
+            }
+            if (exact != null) return exact
+        }
+        for (preferred in request.preferredLabels) {
+            val normalized = preferred.trim()
+            if (normalized.length < 3 || normalized.equals("Phone", ignoreCase = true)) continue
+            val partial = candidates.firstOrNull { node ->
+                node.searchableLabels.any { it.contains(normalized, ignoreCase = true) }
+            }
+            if (partial != null) return partial
+        }
+        for (token in request.fallbackContainsTokens) {
+            val normalized = token.trim()
+            if (normalized.isEmpty()) continue
+            val fallback = candidates.firstOrNull { node ->
+                node.searchableLabels.any { it.contains(normalized, ignoreCase = true) }
+            }
+            if (fallback != null) return fallback
+        }
+        if (request.targetKind == AutoSwitchTargetKind.BLUETOOTH_DEVICE) {
+            val matches = candidates.filter { node ->
+                node.searchableLabels.any { label ->
+                    OutputSwitcherMatcher.matchesPreferredDeviceLabel(request.preferredLabels, label)
+                }
+            }.distinctBy { it.searchableLabels.firstOrNull()?.lowercase().orEmpty() }
+            if (matches.size == 1) {
+                return matches.single()
+            }
+        }
+        // Pixel Google Phone collapses a single connected ASHA hearing aid into a generic "Bluetooth" row.
+        if (request.targetKind == AutoSwitchTargetKind.HEARING_AIDS) {
+            val btRow = candidates.firstOrNull { node ->
+                node.searchableLabels.any { label ->
+                    HEARING_AID_CALL_FALLBACK_LABELS.any { bt -> label.equals(bt, ignoreCase = true) }
+                }
+            }
+            if (btRow != null) return btRow
+        }
+        return null
+    }
+
+    private fun findReturnToCallBanner(nodes: List<SwitcherNodeSnapshot>): Int? {
+        val match = nodes.firstOrNull { node ->
+            node.isEnabled &&
+                !isForbiddenNode(node) &&
+                node.searchableLabels.any { label ->
+                    val lower = label.lowercase()
+                    RETURN_TO_CALL_HINTS.any { lower.contains(it) }
+                } &&
+                OutputSwitcherMatcher.findNearestClickableAncestor(nodes, node.index) != null
+        }
+        return match?.let { OutputSwitcherMatcher.findNearestClickableAncestor(nodes, it.index) }
+    }
+
+    private fun findInCallAudioButton(
+        nodes: List<SwitcherNodeSnapshot>,
+        request: AutoSwitchRequest,
+    ): SwitcherNodeSnapshot? {
+        val eligible = nodes.filter { node ->
+            node.isEnabled &&
+                !isForbiddenNode(node) &&
+                OutputSwitcherMatcher.findNearestClickableAncestor(nodes, node.index) != null
+        }
+
+        // 1. Prefer explicit view IDs belonging to the Phone/InCall audio route button.
+        val byId = eligible.firstOrNull { node ->
+            val id = node.viewIdResourceName?.lowercase() ?: return@firstOrNull false
+            (id.contains("audio_button") ||
+                id.contains("audio_route") ||
+                id.contains(ID_BUTTON_AUDIO_ROUTE) ||
+                id.contains("incall_audio") ||
+                id.contains("speaker_button") ||
+                id.contains("toggle_speaker") ||
+                id.contains("route_button") ||
+                id.contains("bt_button")) &&
+                !id.contains("end") &&
+                !id.contains("mute") &&
+                !id.contains("hold")
+        }
+        if (byId != null) return byId
+
+        // 2. Next, match standard audio-route button labels (exact first, then safe contains tokens
+        //    such as WhatsApp's "Speaker off" / "Speaker on" / "Bluetooth audio").
+        val byLabel = eligible.firstOrNull { node ->
+            node.searchableLabels.any { label ->
+                ROUTE_BUTTON_LABELS.any { candidate -> label.equals(candidate, ignoreCase = true) }
+            }
+        } ?: eligible.firstOrNull { node ->
+            node.searchableLabels.any { label ->
+                val lower = label.lowercase()
+                ROUTE_BUTTON_CONTAINS_TOKENS.any { token -> lower.contains(token) }
+            }
+        }
+        if (byLabel != null) return byLabel
+
+        // 3. Fallback: when a Bluetooth device is currently active, Pixel Dialer labels the route button with that device name.
+        val activeName = request.activeCallDeviceName?.trim()?.takeIf { it.length >= 3 }
+        val byToken = eligible.firstOrNull { node ->
+            node.searchableLabels.any { label ->
+                OutputSwitcherMatcher.HEARING_AID_FALLBACK_TOKENS.any { label.contains(it, ignoreCase = true) } ||
+                    (activeName != null && label.contains(activeName, ignoreCase = true)) ||
+                    (request.preferredLabels.any { it.length >= 3 && label.contains(it, ignoreCase = true) }) ||
+                    (request.targetKind == AutoSwitchTargetKind.BLUETOOTH_DEVICE &&
+                        OutputSwitcherMatcher.matchesPreferredDeviceLabel(request.preferredLabels, label))
+            }
+        }
+        return byToken
+    }
+
+    private fun isForbiddenNode(node: SwitcherNodeSnapshot): Boolean {
+        val id = node.viewIdResourceName?.lowercase().orEmpty()
+        if (id.contains("end_call") || id.contains("mute") || id.contains("hold") || id.contains("keypad") || id.contains("dialpad")) {
+            return true
+        }
+        return node.searchableLabels.any { label ->
+            val lower = label.trim().lowercase()
+            lower in FORBIDDEN_EXACT_LABELS ||
+                FORBIDDEN_LABEL_TOKENS.any { token -> lower.contains(token) }
+        }
+    }
+
+    /**
+     * Checks both standard checked/selected flags and Pixel Dialer's `menu_item_check_mark` child
+     * inside the clickable audio route row.
+     */
+    private fun isOptionActive(
+        nodes: List<SwitcherNodeSnapshot>,
+        startIndex: Int,
+    ): Boolean {
+        if (isNodeOrAncestorActive(nodes, startIndex)) return true
+        val rowIndex = OutputSwitcherMatcher.findNearestClickableAncestor(nodes, startIndex) ?: return false
+        val byIndex = nodes.associateBy { it.index }
+        return nodes.any { node ->
+            val id = node.viewIdResourceName?.lowercase() ?: return@any false
+            (id == ID_MENU_ITEM_CHECK_MARK || id.endsWith(":id/$ID_MENU_ITEM_CHECK_MARK")) &&
+                hasAncestorIndex(byIndex, node.index, rowIndex)
+        }
+    }
+
+    private fun isNodeOrAncestorActive(
+        nodes: List<SwitcherNodeSnapshot>,
+        startIndex: Int,
+    ): Boolean {
+        val byIndex = nodes.associateBy { it.index }
+        val visited = mutableSetOf<Int>()
+        var current: SwitcherNodeSnapshot? = byIndex[startIndex]
+        while (current != null && visited.add(current.index)) {
+            if (current.isSelected || current.isChecked) {
+                return true
+            }
+            current = current.parentIndex?.let(byIndex::get)
+        }
+        return false
     }
 }

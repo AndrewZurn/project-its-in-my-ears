@@ -151,6 +151,11 @@ class HearingDeviceStatusTest {
             assertTrue(isCallActiveMode(mode, sdkInt = 33))
         }
         assertFalse(isCallActiveMode(AudioManager.MODE_NORMAL, sdkInt = 35))
+        assertTrue(isVoipActiveMode(AudioManager.MODE_IN_COMMUNICATION, sdkInt = 31))
+        assertFalse(isVoipActiveMode(AudioManager.MODE_IN_CALL, sdkInt = 35))
+        assertFalse(isVoipActiveMode(AudioManager.MODE_NORMAL, sdkInt = 35))
+        assertFalse(isVoipActiveMode(AudioManager.MODE_COMMUNICATION_REDIRECT, sdkInt = 32))
+        assertTrue(isVoipActiveMode(AudioManager.MODE_COMMUNICATION_REDIRECT, sdkInt = 33))
     }
 
     @Test
@@ -239,7 +244,53 @@ class HearingDeviceStatusTest {
 
         assertEquals(3, state.connectedBluetoothDevices.size)
         assertEquals("JBL Flip 6", state.connectedBluetoothDevices[0].name)
+        assertTrue(state.connectedBluetoothDevices[0].supportsCallAudio)
         assertEquals("Kitchen LE Speaker", state.connectedBluetoothDevices[1].name)
+        assertFalse(state.connectedBluetoothDevices[1].supportsCallAudio)
         assertEquals("AirPods Pro", state.connectedBluetoothDevices[2].name)
+        assertTrue(state.connectedBluetoothDevices[2].supportsCallAudio)
+    }
+
+    @Test
+    fun `mapDeviceSnapshot resolves active call output and microphone input`() {
+        val ashaCall = mapDeviceSnapshot(
+            devices = listOf(
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "Pixel Speaker"),
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_HEARING_AID, "Phonak Lumity"),
+            ),
+            audioMode = AudioManager.MODE_IN_CALL,
+            isMusicActive = false,
+            activePlaybackCount = 0,
+            bestAvailableTier = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+            sdkInt = 35,
+            communicationDevice = OutputDeviceDescriptor(AudioDeviceInfo.TYPE_HEARING_AID, "Phonak Lumity"),
+            inputDevices = listOf(OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BUILTIN_MIC, "Pixel Mic")),
+        )
+        assertEquals("Phonak Lumity", ashaCall.activeCommunicationDeviceName)
+        assertEquals(AudioDeviceInfo.TYPE_HEARING_AID, ashaCall.activeCommunicationDeviceType)
+        assertEquals("Phone mic", ashaCall.activeInputDeviceName)
+
+        val btHeadsetCall = mapDeviceSnapshot(
+            devices = listOf(
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "Pixel Speaker"),
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, "Bose Revolve"),
+            ),
+            audioMode = AudioManager.MODE_IN_CALL,
+            isMusicActive = false,
+            activePlaybackCount = 0,
+            bestAvailableTier = OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER,
+            sdkInt = 35,
+            communicationDevice = OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, "Bose Revolve"),
+            availableCommunicationDevices = listOf(
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, "Bose Revolve"),
+            ),
+            inputDevices = listOf(
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BUILTIN_MIC, "Pixel Mic"),
+                OutputDeviceDescriptor(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, "Bose Revolve"),
+            ),
+        )
+        assertEquals("Bose Revolve", btHeadsetCall.activeCommunicationDeviceName)
+        assertEquals("Bose Revolve", btHeadsetCall.activeInputDeviceName)
+        assertTrue(btHeadsetCall.connectedBluetoothDevices.single().supportsCallAudio)
     }
 }

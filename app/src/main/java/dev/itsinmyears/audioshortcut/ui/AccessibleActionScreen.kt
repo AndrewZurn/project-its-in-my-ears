@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
+import android.media.AudioDeviceInfo
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
@@ -125,7 +127,7 @@ fun AccessibleActionScreen(
         EnvironmentStatusCard(environmentState = environmentState)
 
         if (environmentState.isPhoneCallActive) {
-            CallWarningBanner()
+            CallActiveBanner(environmentState = environmentState)
         }
 
         PrimaryActionsSection(
@@ -323,16 +325,18 @@ private fun EnvironmentStatusCard(environmentState: AudioEnvironmentState) {
 }
 
 @Composable
-private fun CallWarningBanner() {
+private fun CallActiveBanner(environmentState: AudioEnvironmentState) {
     val tokens = AccessibleThemeTokens.colors
+    val commOutput = environmentState.activeCommunicationDeviceName?.takeIf { it.isNotBlank() }
+    val micInput = environmentState.activeInputDeviceName?.takeIf { it.isNotBlank() }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(16.dp),
-        color = tokens.warningContainer,
-        contentColor = tokens.onWarningContainer,
-        border = BorderStroke(2.dp, tokens.warningBorder),
+        color = tokens.infoContainer,
+        contentColor = tokens.onInfoContainer,
+        border = BorderStroke(2.dp, tokens.infoBorder),
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -356,6 +360,28 @@ private fun CallWarningBanner() {
                     text = stringResource(id = R.string.ui_call_warning_body),
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (commOutput != null) {
+                    Text(
+                        text = stringResource(id = R.string.ui_call_status_output, commOutput),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (micInput != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(id = R.string.ui_call_status_input, micInput),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
     }
@@ -374,8 +400,30 @@ private fun PrimaryActionsSection(
     onAddBluetoothDeviceClick: () -> Unit,
 ) {
     val tokens = AccessibleThemeTokens.colors
-    val phoneSpeakerActive = activeOutput?.kind == AutoSwitchTargetKind.PHONE_SPEAKER
-    val hearingAidsActive = activeOutput?.kind == AutoSwitchTargetKind.HEARING_AIDS
+    val hasCallDeviceInfo = environmentState.isPhoneCallActive &&
+        (environmentState.activeCommunicationDeviceType != null ||
+            !environmentState.activeCommunicationDeviceName.isNullOrBlank())
+    val effectiveActiveOutput = if (environmentState.isPhoneCallActive) {
+        if (hasCallDeviceInfo) {
+            when (environmentState.activeCommunicationDeviceType) {
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE ->
+                    ActiveOutputState(AutoSwitchTargetKind.PHONE_SPEAKER, environmentState.activeCommunicationDeviceName)
+                AudioDeviceInfo.TYPE_HEARING_AID ->
+                    ActiveOutputState(AutoSwitchTargetKind.HEARING_AIDS, environmentState.activeCommunicationDeviceName)
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> null
+                else -> environmentState.activeCommunicationDeviceName?.let { name ->
+                    ActiveOutputState(AutoSwitchTargetKind.BLUETOOTH_DEVICE, name)
+                }
+            }
+        } else {
+            null
+        }
+    } else {
+        activeOutput
+    }
+    val phoneSpeakerActive = effectiveActiveOutput?.kind == AutoSwitchTargetKind.PHONE_SPEAKER
+    val hearingAidsActive = effectiveActiveOutput?.kind == AutoSwitchTargetKind.HEARING_AIDS
     val currentlyActiveSub = stringResource(id = R.string.ui_action_currently_active)
     val phoneSpeakerLabel = stringResource(id = R.string.ui_action_phone_speaker)
     val hearingAidsLabel = stringResource(id = R.string.ui_action_hearing_aids)
@@ -437,15 +485,31 @@ private fun PrimaryActionsSection(
 
         savedDevices.forEach { device ->
             key(device.id) {
-                val isActive = activeOutput?.matchesSavedDevice(device) == true
+                val isActive = effectiveActiveOutput?.matchesSavedDevice(device) == true
                 val isUnavailable = !isActive && (
                     device.name.lowercase() in unavailableDeviceLabels ||
                         (device.matchProductName?.lowercase()?.let { it in unavailableDeviceLabels } == true)
                     )
-                val isConnected = isActive || device.isLikelyConnected(environmentState.connectedBluetoothDevices)
+                val matchedConnected = environmentState.connectedBluetoothDevices.firstOrNull { detected ->
+                    val targetMatch = device.matchProductName?.trim()?.takeIf { it.isNotEmpty() }
+                    val detectedName = detected.name.trim()
+                    detectedName.isNotEmpty() && (
+                        (targetMatch != null && detectedName.equals(targetMatch, ignoreCase = true)) ||
+                            detectedName.equals(device.name.trim(), ignoreCase = true)
+                        )
+                }
+                val isConnected = isActive || matchedConnected != null ||
+                    device.isLikelyConnected(environmentState.connectedBluetoothDevices)
                 val subtitle = when {
                     isActive -> currentlyActiveSub
                     isUnavailable -> stringResource(id = R.string.ui_action_bt_device_unavailable_sub)
+                    isConnected && environmentState.isPhoneCallActive -> {
+                        if (matchedConnected?.supportsCallAudio == true) {
+                            stringResource(id = R.string.ui_action_bt_device_call_ready_sub)
+                        } else {
+                            stringResource(id = R.string.ui_action_bt_device_media_only_sub)
+                        }
+                    }
                     isConnected -> stringResource(id = R.string.ui_action_bt_device_connected_sub)
                     else -> stringResource(id = R.string.ui_action_bt_device_saved_sub)
                 }

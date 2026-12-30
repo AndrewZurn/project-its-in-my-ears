@@ -8,11 +8,14 @@ import android.media.AudioManager
 import android.media.MediaRouter2
 import android.os.Build
 import android.provider.Settings
+import android.telecom.TelecomManager
 
 /** Launches documented system audio-output UI controls for user-assisted switching. */
 interface OutputControlLauncher {
     fun tryShowSystemOutputSwitcher(activity: Activity): Boolean
     fun tryShowVolumePanel(): Boolean
+    fun tryShowCallVolumePanel(): Boolean = tryShowVolumePanel()
+    fun tryOpenCallScreen(context: Context): Boolean = false
     fun tryOpenAudioSettings(context: Context): String?
     fun tryOpenBluetoothSettings(context: Context): Boolean = false
 }
@@ -54,6 +57,53 @@ class AndroidOutputControlLauncher(
         } catch (_: Throwable) {
             false
         }
+    }
+
+    override fun tryShowCallVolumePanel(): Boolean {
+        val audioManager = appContext.getSystemService(AudioManager::class.java) ?: return false
+        return try {
+            audioManager.adjustStreamVolume(
+                AudioManager.STREAM_VOICE_CALL,
+                AudioManager.ADJUST_SAME,
+                AudioManager.FLAG_SHOW_UI,
+            )
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    override fun tryOpenCallScreen(context: Context): Boolean {
+        val pm = appContext.packageManager
+        val telecomManager = runCatching {
+            appContext.getSystemService(TelecomManager::class.java)
+        }.getOrNull()
+        val candidatePackages = buildList {
+            runCatching { telecomManager?.defaultDialerPackage }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::add)
+            if ("com.google.android.dialer" !in this) add("com.google.android.dialer")
+            if ("com.android.dialer" !in this) add("com.android.dialer")
+        }
+
+        for (pkg in candidatePackages) {
+            val launchIntent = runCatching { pm.getLaunchIntentForPackage(pkg) }.getOrNull() ?: continue
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (context !is Activity) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val started = try {
+                context.startActivity(launchIntent)
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+            if (started) return true
+        }
+        return false
     }
 
     override fun tryOpenAudioSettings(context: Context): String? {

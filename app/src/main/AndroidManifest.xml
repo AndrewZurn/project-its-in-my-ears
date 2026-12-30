@@ -11,6 +11,11 @@
         <intent>
             <action android:name="android.settings.ACCESSIBILITY_SETTINGS" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <package android:name="com.google.android.dialer" />
+        <package android:name="com.android.dialer" />
     </queries>
 
     <application

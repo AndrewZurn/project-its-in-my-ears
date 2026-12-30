@@ -376,6 +376,250 @@ class AutoSwitchCoordinatorTest {
         )
     }
 
+    @Test
+    fun `callAudioPickerMatcher opens audio button without touching forbidden controls and picks bluetooth device`() {
+        val inCallNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, text = "Mute", className = "android.widget.Button", isClickable = true),
+            SwitcherNodeSnapshot(index = 1, text = "Keypad", className = "android.widget.Button", isClickable = true),
+            SwitcherNodeSnapshot(index = 2, text = "End call", viewIdResourceName = "com.google.android.dialer:id/incall_end_call", isClickable = true),
+            SwitcherNodeSnapshot(index = 3, contentDescription = "Audio", viewIdResourceName = "com.google.android.dialer:id/incall_audio_button", isClickable = true),
+        )
+        val request = AutoSwitchRequest(
+            targetKind = AutoSwitchTargetKind.BLUETOOTH_DEVICE,
+            preferredLabels = listOf("Bose Speaker"),
+            createdAtMs = 1_000L,
+            expiresAtMs = 9_000L,
+            switchContext = AutoSwitchContext.CALL_AUDIO,
+        )
+
+        assertEquals(
+            CallPickerDecision.OpenPicker(nodeIndex = 3),
+            CallAudioPickerMatcher.evaluate(inCallNodes, request, nowMs = 1_100L),
+        )
+
+        val pickerNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, text = "Audio route"),
+            SwitcherNodeSnapshot(index = 1, text = "Speaker", isClickable = true, parentIndex = 0),
+            SwitcherNodeSnapshot(index = 2, text = "Phone", isClickable = true, parentIndex = 0),
+            SwitcherNodeSnapshot(index = 3, text = "Bose Revolve II SoundLink", isClickable = true, parentIndex = 0),
+        )
+        val openedRequest = request.copy(pickerOpenedAtMs = 1_200L)
+        assertEquals(
+            CallPickerDecision.ClickOption(nodeIndex = 3, matchedLabel = "Bose Revolve II SoundLink"),
+            CallAudioPickerMatcher.evaluate(pickerNodes, openedRequest, nowMs = 1_350L),
+        )
+    }
+
+    @Test
+    fun `callAudioPickerMatcher avoids toggling off already active speaker and reports missing bluetooth device`() {
+        val speakerAlreadyOnNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, text = "Speaker", isClickable = true, isChecked = true),
+            SwitcherNodeSnapshot(index = 1, text = "Mute", isClickable = true),
+            SwitcherNodeSnapshot(index = 2, text = "End call", isClickable = true),
+        )
+        val speakerRequest = AutoSwitchRequest(
+            targetKind = AutoSwitchTargetKind.PHONE_SPEAKER,
+            preferredLabels = CallAudioPickerMatcher.CALL_SPEAKER_LABELS,
+            createdAtMs = 1_000L,
+            expiresAtMs = 9_000L,
+            switchContext = AutoSwitchContext.CALL_AUDIO,
+        )
+        assertEquals(
+            CallPickerDecision.AlreadySelected(matchedLabel = "Speaker"),
+            CallAudioPickerMatcher.evaluate(speakerAlreadyOnNodes, speakerRequest, nowMs = 1_100L),
+        )
+
+        val pickerWithoutTarget = listOf(
+            SwitcherNodeSnapshot(index = 0, text = "Audio route"),
+            SwitcherNodeSnapshot(index = 1, text = "Speaker", isClickable = true, parentIndex = 0),
+            SwitcherNodeSnapshot(index = 2, text = "Phone", isClickable = true, parentIndex = 0),
+        )
+        val btRequest = AutoSwitchRequest(
+            targetKind = AutoSwitchTargetKind.BLUETOOTH_DEVICE,
+            preferredLabels = listOf("Kitchen Speaker"),
+            createdAtMs = 1_000L,
+            expiresAtMs = 9_000L,
+            switchContext = AutoSwitchContext.CALL_AUDIO,
+            pickerOpenedAtMs = 1_100L,
+        )
+        assertEquals(
+            CallPickerDecision.Wait,
+            CallAudioPickerMatcher.evaluate(pickerWithoutTarget, btRequest, nowMs = 1_300L),
+        )
+        assertEquals(
+            CallPickerDecision.TargetMissing,
+            CallAudioPickerMatcher.evaluate(
+                pickerWithoutTarget,
+                btRequest,
+                nowMs = 1_100L + OutputSwitcherMatcher.MISSING_TARGET_GRACE_MS,
+            ),
+        )
+    }
+
+    @Test
+    fun `coordinator arms CALL_AUDIO requests separately from media requests`() {
+        val coordinator = AutoSwitchCoordinator(
+            clockMs = { 1_000L },
+            enabledProvider = { true },
+        )
+        coordinator.armForCallTarget(
+            targetKind = AutoSwitchTargetKind.PHONE_SPEAKER,
+        )
+        val callReq = coordinator.peekActive()
+        assertNotNull(callReq)
+        assertEquals(AutoSwitchContext.CALL_AUDIO, callReq?.switchContext)
+        assertEquals(AutoSwitchTargetKind.PHONE_SPEAKER, callReq?.targetKind)
+        assertTrue(callReq?.preferredLabels?.contains("Speaker") == true)
+
+        coordinator.markCallPickerOpened(nowMs = 1_250L)
+        assertEquals(1_250L, coordinator.peekActive()?.pickerOpenedAtMs)
+    }
+
+    @Test
+    fun `callAudioPickerMatcher finds status bar ongoing call chip and avoids clock`() {
+        val statusBarNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, text = "11:25", viewIdResourceName = "com.android.systemui:id/clock", isClickable = true),
+            SwitcherNodeSnapshot(index = 1, viewIdResourceName = "com.android.systemui:id/ongoing_call_chip", isClickable = true),
+            SwitcherNodeSnapshot(index = 2, text = "1:12", contentDescription = "Ongoing call", parentIndex = 1),
+        )
+        assertEquals(1, CallAudioPickerMatcher.findOngoingCallChip(statusBarNodes))
+
+        val dialerTimerChip = listOf(
+            SwitcherNodeSnapshot(index = 0, text = "11:25", viewIdResourceName = "com.android.systemui:id/clock", isClickable = true),
+            SwitcherNodeSnapshot(index = 1, viewIdResourceName = "com.android.systemui:id/status_bar_chip_container", isClickable = true),
+            SwitcherNodeSnapshot(index = 2, text = "0:42", viewIdResourceName = "com.android.systemui:id/chip_timer", parentIndex = 1),
+        )
+        assertEquals(1, CallAudioPickerMatcher.findOngoingCallChip(dialerTimerChip))
+    }
+
+    @Test
+    fun `callAudioPickerMatcher taps Return to call banner on dialer home screen and active BT label in call`() {
+        val dialerHomeNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, text = "Favorites", isClickable = true),
+            SwitcherNodeSnapshot(index = 1, text = "Return to call", isClickable = true),
+            SwitcherNodeSnapshot(index = 2, text = "Keypad", isClickable = true),
+        )
+        val request = AutoSwitchRequest(
+            targetKind = AutoSwitchTargetKind.PHONE_SPEAKER,
+            preferredLabels = CallAudioPickerMatcher.CALL_SPEAKER_LABELS,
+            createdAtMs = 1_000L,
+            expiresAtMs = 9_000L,
+            switchContext = AutoSwitchContext.CALL_AUDIO,
+            activeCallDeviceName = "Bose Revolve II SoundLink",
+        )
+        assertEquals(
+            CallPickerDecision.ReturnToCall(nodeIndex = 1),
+            CallAudioPickerMatcher.evaluate(dialerHomeNodes, request, nowMs = 1_100L),
+        )
+
+        val inCallWithCustomBtLabel = listOf(
+            SwitcherNodeSnapshot(index = 0, text = "Mute", isClickable = true),
+            SwitcherNodeSnapshot(index = 1, text = "Bose Revolve II SoundLink", isClickable = true),
+            SwitcherNodeSnapshot(index = 2, text = "End call", isClickable = true),
+        )
+        assertEquals(
+            CallPickerDecision.OpenPicker(nodeIndex = 1),
+            CallAudioPickerMatcher.evaluate(inCallWithCustomBtLabel, request, nowMs = 1_100L),
+        )
+    }
+
+    @Test
+    fun `callAudioPickerMatcher finds expanded ongoing call card and never clicks Hang Up or Mute`() {
+        val expandedCardNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, isClickable = true),
+            SwitcherNodeSnapshot(index = 1, text = "Phone • 00:59", parentIndex = 0),
+            SwitcherNodeSnapshot(index = 2, text = "Ongoing call", parentIndex = 0),
+            SwitcherNodeSnapshot(index = 3, text = "Hang Up", isClickable = true, parentIndex = 0),
+            SwitcherNodeSnapshot(index = 4, text = "Mute", isClickable = true, parentIndex = 0),
+        )
+        assertEquals(0, CallAudioPickerMatcher.findOngoingCallNotificationCard(expandedCardNodes))
+    }
+
+    @Test
+    fun `pixel 10 call audio picker selects Bluetooth row for hearing aids and detects check mark`() {
+        val pickerNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, viewIdResourceName = "bottom_sheet_title", text = "Bluetooth"),
+            SwitcherNodeSnapshot(index = 1, viewIdResourceName = "audio_route_selector"),
+            // Bluetooth row (clickable container index 2, text child index 4)
+            SwitcherNodeSnapshot(index = 2, isClickable = true, parentIndex = 1),
+            SwitcherNodeSnapshot(index = 3, viewIdResourceName = "menu_item", parentIndex = 2),
+            SwitcherNodeSnapshot(index = 4, text = "Bluetooth", parentIndex = 3),
+            // Speaker row (clickable container index 5, text child index 7)
+            SwitcherNodeSnapshot(index = 5, isClickable = true, parentIndex = 1),
+            SwitcherNodeSnapshot(index = 6, viewIdResourceName = "menu_item", parentIndex = 5),
+            SwitcherNodeSnapshot(index = 7, text = "Speaker", parentIndex = 6),
+            // Phone row
+            SwitcherNodeSnapshot(index = 8, isClickable = true, parentIndex = 1),
+            SwitcherNodeSnapshot(index = 9, viewIdResourceName = "menu_item", parentIndex = 8),
+            SwitcherNodeSnapshot(index = 10, text = "Phone", parentIndex = 9),
+        )
+        val haRequest = AutoSwitchRequest(
+            targetKind = AutoSwitchTargetKind.HEARING_AIDS,
+            preferredLabels = listOf("SHERYL's hearing aids"),
+            fallbackContainsTokens = OutputSwitcherMatcher.HEARING_AID_FALLBACK_TOKENS,
+            createdAtMs = 1_000L,
+            expiresAtMs = 9_000L,
+            switchContext = AutoSwitchContext.CALL_AUDIO,
+            pickerOpenedAtMs = 1_100L,
+        )
+        assertEquals(
+            CallPickerDecision.ClickOption(nodeIndex = 2, matchedLabel = "Bluetooth"),
+            CallAudioPickerMatcher.evaluate(pickerNodes, haRequest, nowMs = 1_250L),
+        )
+
+        // When Bluetooth row already contains menu_item_check_mark, treat as AlreadySelected.
+        val pickerWithCheckMark = pickerNodes + SwitcherNodeSnapshot(
+            index = 11,
+            viewIdResourceName = "menu_item_check_mark",
+            parentIndex = 3,
+        )
+        assertEquals(
+            CallPickerDecision.AlreadySelected(matchedLabel = "Bluetooth"),
+            CallAudioPickerMatcher.evaluate(pickerWithCheckMark, haRequest, nowMs = 1_250L),
+        )
+    }
+
+    @Test
+    fun `callAudioPickerMatcher supports WhatsApp video call audio button and ongoing video call card`() {
+        assertTrue("com.whatsapp" in CallAudioPickerMatcher.CALL_UI_PACKAGES)
+        assertTrue("com.whatsapp.w4b" in CallAudioPickerMatcher.CALL_UI_PACKAGES)
+
+        val whatsappVideoNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, contentDescription = "Flip camera", isClickable = true),
+            SwitcherNodeSnapshot(index = 1, contentDescription = "Turn off camera", isClickable = true),
+            SwitcherNodeSnapshot(index = 2, contentDescription = "Mute", isClickable = true),
+            SwitcherNodeSnapshot(index = 3, contentDescription = "End call", isClickable = true),
+            SwitcherNodeSnapshot(index = 4, contentDescription = "Speaker off", isClickable = true),
+        )
+        val request = AutoSwitchRequest(
+            targetKind = AutoSwitchTargetKind.PHONE_SPEAKER,
+            preferredLabels = CallAudioPickerMatcher.CALL_SPEAKER_LABELS,
+            createdAtMs = 1_000L,
+            expiresAtMs = 9_000L,
+            switchContext = AutoSwitchContext.CALL_AUDIO,
+        )
+        assertEquals(
+            CallPickerDecision.OpenPicker(nodeIndex = 4),
+            CallAudioPickerMatcher.evaluate(whatsappVideoNodes, request, nowMs = 1_100L),
+        )
+
+        val videoCallChipNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, text = "11:25", viewIdResourceName = "com.android.systemui:id/clock", isClickable = true),
+            SwitcherNodeSnapshot(index = 1, isClickable = true),
+            SwitcherNodeSnapshot(index = 2, text = "Video call", parentIndex = 1),
+        )
+        assertEquals(1, CallAudioPickerMatcher.findOngoingCallChip(videoCallChipNodes))
+
+        val videoCallCardNodes = listOf(
+            SwitcherNodeSnapshot(index = 0, isClickable = true),
+            SwitcherNodeSnapshot(index = 1, text = "WhatsApp • 01:14", parentIndex = 0),
+            SwitcherNodeSnapshot(index = 2, text = "Ongoing video call", parentIndex = 0),
+            SwitcherNodeSnapshot(index = 3, text = "Hang Up", isClickable = true, parentIndex = 0),
+            SwitcherNodeSnapshot(index = 4, text = "Mute", isClickable = true, parentIndex = 0),
+        )
+        assertEquals(0, CallAudioPickerMatcher.findOngoingCallNotificationCard(videoCallCardNodes))
+    }
+
     private fun pixel10DialogNodes(): List<SwitcherNodeSnapshot> = listOf(
         SwitcherNodeSnapshot(index = 0, viewIdResourceName = "com.android.systemui:id/media_output_dialog"),
         SwitcherNodeSnapshot(index = 1, viewIdResourceName = "com.android.systemui:id/device_list", parentIndex = 0),

@@ -187,11 +187,12 @@ class AudioRouteCoordinatorTest {
     }
 
     @Test
-    fun `active phone call guard blocks both targets without launching controls`() = runTest {
-        val launcher = FakeOutputControlLauncher(systemSwitcherResult = true)
+    fun `active phone call opens call screen with output and mic guidance for both targets`() = runTest {
+        val launcher = FakeOutputControlLauncher(callScreenResult = true)
         val coordinator = createCoordinator(
             state = AudioEnvironmentState(
-                hearingAidState = HearingAidConnectionState.DISCONNECTED,
+                hearingAidState = HearingAidConnectionState.CONNECTED_ASHA,
+                hearingAidName = "Phonak",
                 isPhoneCallActive = true,
                 hasBuiltInSpeaker = true,
             ),
@@ -199,16 +200,19 @@ class AudioRouteCoordinatorTest {
             activityProvider = { foregroundActivity },
         )
 
-        val speakerResult = coordinator.switchToPhoneSpeaker()
-        val aidResult = coordinator.switchToHearingAids()
+        val speakerResult = coordinator.switchToPhoneSpeaker() as SwitchResult.NeedsUserAction
+        assertEquals(OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER, speakerResult.tierUsed)
+        assertEquals("Opened call screen", speakerResult.openedControlLabel)
+        assertTrue(speakerResult.instruction.contains("Speaker"))
+        assertTrue(speakerResult.instruction.contains("microphone"))
 
-        assertTrue(speakerResult is SwitchResult.Unavailable)
-        assertTrue(aidResult is SwitchResult.Unavailable)
-        val expectedReason =
-            "You are on a phone call. This app only switches media audio — use the Speaker button on your call screen."
-        assertEquals(expectedReason, (speakerResult as SwitchResult.Unavailable).reason)
-        assertEquals(expectedReason, (aidResult as SwitchResult.Unavailable).reason)
-        assertEquals(0, launcher.totalLaunchAttempts())
+        val aidResult = coordinator.switchToHearingAids() as SwitchResult.NeedsUserAction
+        assertEquals(OutputSwitcherTier.SYSTEM_OUTPUT_SWITCHER, aidResult.tierUsed)
+        assertEquals("Opened call screen", aidResult.openedControlLabel)
+        assertTrue(aidResult.instruction.contains("Phonak"))
+        assertTrue(aidResult.instruction.contains("phone mic"))
+        assertEquals(2, launcher.callScreenCalls)
+        assertEquals(0, launcher.systemSwitcherCalls)
     }
 
     @Test
@@ -351,17 +355,149 @@ class AudioRouteCoordinatorTest {
     }
 
     @Test
-    fun `switchToBluetoothDevice is blocked during active phone call`() = runTest {
-        val launcher = FakeOutputControlLauncher(systemSwitcherResult = true)
+    fun `switchToBluetoothDevice opens call screen during active phone call and warns when media-only`() = runTest {
+        val launcher = FakeOutputControlLauncher(callScreenResult = true)
+        val autoSwitch = FakeAutoSwitchController(enabled = true)
+        val coordinator = AudioRouteCoordinator(
+            environmentSource = object : EnvironmentStatusSource {
+                override fun snapshot(): AudioEnvironmentState = AudioEnvironmentState(
+                    isPhoneCallActive = true,
+                    connectedBluetoothDevices = listOf(
+                        dev.itsinmyears.audioshortcut.domain.DetectedBluetoothDevice(
+                            name = "Kitchen Speaker",
+                            supportsCallAudio = false,
+                        ),
+                    ),
+                )
+                override fun observe(): Flow<AudioEnvironmentState> = flowOf(snapshot())
+            },
+            launcher = launcher,
+            activityProvider = { foregroundActivity },
+            fallbackContext = appContext,
+            autoSwitchController = autoSwitch,
+        )
+
+        val result = coordinator.switchToBluetoothDevice("Kitchen Speaker", isLikelyConnected = true)
+            as SwitchResult.NeedsUserAction
+        assertEquals("Switching call audio…", result.openedControlLabel)
+        assertTrue(result.instruction.contains("media only"))
+        assertTrue(result.instruction.contains("microphone"))
+        assertEquals(1, launcher.callScreenCalls)
+        assertEquals(listOf("call:BLUETOOTH_DEVICE:Kitchen Speaker"), autoSwitch.events)
+    }
+
+    @Test
+    fun `active phone call falls back to call volume panel when call screen cannot open`() = runTest {
+        val launcher = FakeOutputControlLauncher(
+            callScreenResult = false,
+            callVolumePanelResult = true,
+        )
+        val autoSwitch = FakeAutoSwitchController(enabled = true)
+        val coordinator = AudioRouteCoordinator(
+            environmentSource = object : EnvironmentStatusSource {
+                override fun snapshot(): AudioEnvironmentState = AudioEnvironmentState(
+                    isPhoneCallActive = true,
+                    hasBuiltInSpeaker = true,
+                )
+                override fun observe(): Flow<AudioEnvironmentState> = flowOf(snapshot())
+            },
+            launcher = launcher,
+            activityProvider = { foregroundActivity },
+            fallbackContext = appContext,
+            autoSwitchController = autoSwitch,
+        )
+
+        val result = coordinator.switchToPhoneSpeaker() as SwitchResult.NeedsUserAction
+        assertEquals(OutputSwitcherTier.VOLUME_PANEL, result.tierUsed)
+        assertEquals(1, launcher.callScreenCalls)
+        assertEquals(1, launcher.callVolumePanelCalls)
+        assertEquals(listOf("call:PHONE_SPEAKER:null", "disarm"), autoSwitch.events)
+    }
+
+    @Test
+    fun `active phone call prefers ongoing call status bar chip over launching dialer home`() = runTest {
+        val launcher = FakeOutputControlLauncher(callScreenResult = true)
+        val autoSwitch = FakeAutoSwitchController(enabled = true)
+        var chipClicks = 0
+        val coordinator = AudioRouteCoordinator(
+            environmentSource = object : EnvironmentStatusSource {
+                override fun snapshot(): AudioEnvironmentState = AudioEnvironmentState(
+                    isPhoneCallActive = true,
+                    hasBuiltInSpeaker = true,
+                    activeCommunicationDeviceName = "SHERYL's hearing aids",
+                )
+                override fun observe(): Flow<AudioEnvironmentState> = flowOf(snapshot())
+            },
+            launcher = launcher,
+            activityProvider = { foregroundActivity },
+            fallbackContext = appContext,
+            autoSwitchController = autoSwitch,
+            ongoingCallOpener = {
+                chipClicks++
+                true
+            },
+        )
+
+        val result = coordinator.switchToPhoneSpeaker() as SwitchResult.NeedsUserAction
+        assertEquals("Switching call audio…", result.openedControlLabel)
+        assertEquals(1, chipClicks)
+        assertEquals(0, launcher.callScreenCalls)
+        assertEquals(listOf("call:PHONE_SPEAKER:null"), autoSwitch.events)
+    }
+
+    @Test
+    fun `voip video call never opens cellular dialer when no ongoing call chip exists`() = runTest {
+        val launcher = FakeOutputControlLauncher(
+            callScreenResult = true,
+            systemSwitcherResult = true,
+        )
+        val autoSwitch = FakeAutoSwitchController(enabled = true)
+        val coordinator = AudioRouteCoordinator(
+            environmentSource = object : EnvironmentStatusSource {
+                override fun snapshot(): AudioEnvironmentState = AudioEnvironmentState(
+                    isPhoneCallActive = true,
+                    isVoipCallActive = true,
+                    hasBuiltInSpeaker = true,
+                )
+                override fun observe(): Flow<AudioEnvironmentState> = flowOf(snapshot())
+            },
+            launcher = launcher,
+            activityProvider = { foregroundActivity },
+            fallbackContext = appContext,
+            autoSwitchController = autoSwitch,
+            ongoingCallOpener = { false },
+        )
+
+        val result = coordinator.switchToPhoneSpeaker() as SwitchResult.NeedsUserAction
+        assertEquals(0, launcher.callScreenCalls)
+        assertEquals(1, launcher.systemSwitcherCalls)
+        assertTrue(result.instruction.contains("WhatsApp"))
+        assertEquals(listOf("call:PHONE_SPEAKER:null", "disarm", "speaker"), autoSwitch.events)
+    }
+
+    @Test
+    fun `voip video call falls back to call volume panel with WhatsApp guidance when switcher unavailable`() = runTest {
+        val launcher = FakeOutputControlLauncher(
+            callScreenResult = true,
+            systemSwitcherResult = false,
+            callVolumePanelResult = true,
+        )
         val coordinator = createCoordinator(
-            state = AudioEnvironmentState(isPhoneCallActive = true),
+            state = AudioEnvironmentState(
+                isPhoneCallActive = true,
+                isVoipCallActive = true,
+                hasBuiltInSpeaker = true,
+            ),
             launcher = launcher,
             activityProvider = { foregroundActivity },
         )
 
-        val result = coordinator.switchToBluetoothDevice("Kitchen Speaker", isLikelyConnected = true)
-        assertTrue(result is SwitchResult.Unavailable)
-        assertEquals(0, launcher.totalLaunchAttempts())
+        val result = coordinator.switchToHearingAids() as SwitchResult.NeedsUserAction
+        assertEquals(OutputSwitcherTier.VOLUME_PANEL, result.tierUsed)
+        assertEquals(0, launcher.callScreenCalls)
+        assertEquals(1, launcher.systemSwitcherCalls)
+        assertEquals(1, launcher.callVolumePanelCalls)
+        assertTrue(result.instruction.contains("WhatsApp"))
     }
 
     @Test
@@ -451,11 +587,15 @@ class AudioRouteCoordinatorTest {
         private val systemSwitcherResult: Boolean = false,
         private val systemSwitcherException: Throwable? = null,
         private val volumePanelResult: Boolean = false,
+        private val callVolumePanelResult: Boolean = false,
+        private val callScreenResult: Boolean = false,
         private val settingsResult: String? = null,
         private val bluetoothSettingsResult: Boolean = false,
     ) : OutputControlLauncher {
         var systemSwitcherCalls = 0
         var volumePanelCalls = 0
+        var callVolumePanelCalls = 0
+        var callScreenCalls = 0
         var settingsCalls = 0
         var bluetoothSettingsCalls = 0
         var lastSettingsContext: Context? = null
@@ -472,6 +612,16 @@ class AudioRouteCoordinatorTest {
             return volumePanelResult
         }
 
+        override fun tryShowCallVolumePanel(): Boolean {
+            callVolumePanelCalls++
+            return callVolumePanelResult
+        }
+
+        override fun tryOpenCallScreen(context: Context): Boolean {
+            callScreenCalls++
+            return callScreenResult
+        }
+
         override fun tryOpenAudioSettings(context: Context): String? {
             settingsCalls++
             lastSettingsContext = context
@@ -485,7 +635,7 @@ class AudioRouteCoordinatorTest {
         }
 
         fun totalLaunchAttempts(): Int =
-            systemSwitcherCalls + volumePanelCalls + settingsCalls + bluetoothSettingsCalls
+            systemSwitcherCalls + volumePanelCalls + callVolumePanelCalls + callScreenCalls + settingsCalls + bluetoothSettingsCalls
     }
 
     private class FakeAutoSwitchController(
@@ -501,6 +651,14 @@ class AudioRouteCoordinatorTest {
         }
         override fun armForBluetoothDevice(deviceName: String, matchProductName: String?) {
             events.add("bt:$deviceName")
+        }
+        override fun armForCallTarget(
+            targetKind: AutoSwitchTargetKind,
+            deviceName: String?,
+            matchProductName: String?,
+            activeDeviceName: String?,
+        ) {
+            events.add("call:$targetKind:$deviceName")
         }
         override fun disarm() {
             events.add("disarm")

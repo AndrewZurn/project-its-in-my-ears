@@ -79,6 +79,15 @@ fun formatDiagnosticReport(report: DiagnosticReport): String = buildString {
                 report.outputDevicesSummary.joinToString("; ")
             },
     )
+    appendLine("Active call / communication device: ${report.communicationDeviceSummary}")
+    appendLine(
+        "Input / microphone devices: " +
+            if (report.inputDevicesSummary.isEmpty()) {
+                "None detected"
+            } else {
+                report.inputDevicesSummary.joinToString("; ")
+            },
+    )
     appendLine("Audio mode: ${report.audioModeDescription}")
     appendLine("Music active: ${report.isMusicActive}")
     append("Active playback count: ${report.activePlaybackCount}")
@@ -127,6 +136,11 @@ fun DiagnosticsSheet(
         noneLabel
     } else {
         report.outputDevicesSummary.joinToString("\n")
+    }
+    val inputDevicesText = if (report.inputDevicesSummary.isEmpty()) {
+        noneLabel
+    } else {
+        report.inputDevicesSummary.joinToString("\n")
     }
 
     Column(
@@ -319,6 +333,16 @@ fun DiagnosticsSheet(
                 DiagnosticRow(
                     label = stringResource(id = R.string.diag_label_output_devices),
                     value = outputDevicesText,
+                )
+                HorizontalDivider(color = tokens.cardBorder)
+                DiagnosticRow(
+                    label = stringResource(id = R.string.diag_label_comm_device),
+                    value = report.communicationDeviceSummary,
+                )
+                HorizontalDivider(color = tokens.cardBorder)
+                DiagnosticRow(
+                    label = stringResource(id = R.string.diag_label_input_devices),
+                    value = inputDevicesText,
                 )
                 HorizontalDivider(color = tokens.cardBorder)
                 DiagnosticRow(
